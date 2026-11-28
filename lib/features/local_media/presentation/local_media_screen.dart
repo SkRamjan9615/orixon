@@ -22,6 +22,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   bool _isScanning = false;
   bool _isListView = false;
   int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Continue Watching
+  String _sortMode = 'Recently Played';
   final String _searchQuery = '';
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
 
@@ -474,19 +475,25 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 // Filter Chips & Section Label Row
                 Row(
                   children: [
-                    const Text(
-                      'VIDEO LIBRARY',
-                      style: TextStyle(
-                        color: AppTheme.muted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
+                    const Spacer(),
                     _buildFilterChip('All Videos', 0),
                     const SizedBox(width: 8),
                     _buildFilterChip('Continue Watching', 1),
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      tooltip: 'Sort videos',
+                      initialValue: _sortMode,
+                      onSelected: (value) => setState(() => _sortMode = value),
+                      color: const Color(0xFF0D172A),
+                      icon: const Icon(Icons.sort_rounded, color: AppTheme.accent),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'Recently Played', child: Text('Recently Played')),
+                        PopupMenuItem(value: 'Recently Added', child: Text('Recently Added')),
+                        PopupMenuItem(value: 'Name', child: Text('Name')),
+                        PopupMenuItem(value: 'Largest', child: Text('Largest File')),
+                        PopupMenuItem(value: 'Longest', child: Text('Longest Duration')),
+                      ],
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -554,6 +561,25 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                         }
                         return true;
                       }).toList();
+
+                      switch (_sortMode) {
+                        case 'Recently Added':
+                          filtered.sort((a, b) => b.dateAdded.compareTo(a.dateAdded));
+                          break;
+                        case 'Name':
+                          filtered.sort((a, b) => a.fileName.toLowerCase().compareTo(b.fileName.toLowerCase()));
+                          break;
+                        case 'Largest':
+                          filtered.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
+                          break;
+                        case 'Longest':
+                          filtered.sort((a, b) => b.durationMs.compareTo(a.durationMs));
+                          break;
+                        default:
+                          filtered.sort((a, b) =>
+                              (b.lastPlayedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+                                  .compareTo(a.lastPlayedAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
+                      }
 
                       if (filtered.isEmpty) {
                         return const Center(
