@@ -98,7 +98,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
       filePath,
       () => ref
           .read(androidMediaStoreScannerProvider)
-          .getVideoThumbnail(filePath, maxWidth: 320, maxHeight: 180),
+          .getVideoThumbnail(filePath, maxWidth: 512, maxHeight: 288),
     );
   }
 
@@ -331,8 +331,22 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     if (confirm != true) return;
     try {
       const sysCh = MethodChannel('com.example.orixon/system_tools');
-      await sysCh.invokeMethod('deleteMediaUri', {'uri': video.filePath});
-    } catch (_) {}
+      final deleted = await sysCh.invokeMethod<bool>(
+            'deleteMediaUri',
+            {'uri': video.filePath},
+          ) ??
+          false;
+      if (!deleted) {
+        _showScanMessage(
+          'Delete was not completed. The file may need system approval.',
+          isError: true,
+        );
+        return;
+      }
+    } catch (error) {
+      _showScanMessage('Delete failed: $error', isError: true);
+      return;
+    }
     try {
       final db = ref.read(appDatabaseProvider);
       await (db.delete(db.mediaFiles)..where((t) => t.id.equals(video.id))).go();
@@ -523,9 +537,14 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                       }
 
                       final filtered = mediaFiles.where((v) {
-                        if (_selectedFilterIndex == 1 &&
-                            v.lastPositionMs <= 10000) {
-                          return false;
+                        if (_selectedFilterIndex == 1) {
+                          final duration = v.durationMs;
+                          final position = v.lastPositionMs;
+                          if (duration <= 0 ||
+                              position <= 2000 ||
+                              position >= duration * 0.95) {
+                            return false;
+                          }
                         }
                         if (_searchQuery.trim().isNotEmpty &&
                             !v.fileName.toLowerCase().contains(
