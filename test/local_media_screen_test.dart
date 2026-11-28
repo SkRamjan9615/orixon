@@ -59,7 +59,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MEDIA HUB'), findsOneWidget);
-    expect(find.text('VIDEO LIBRARY'), findsOneWidget);
+    expect(find.text('VIDEO LIBRARY'), findsNothing);
+    expect(find.text('Continue Watching'), findsOneWidget);
     expect(find.text('No videos found'), findsOneWidget);
     expect(find.text('Scan Videos'), findsNothing);
     expect(scanCalls, 1);
