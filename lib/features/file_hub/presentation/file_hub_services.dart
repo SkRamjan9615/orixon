@@ -117,58 +117,122 @@ class PureDartZipEngine {
     return count;
   }
 
+  static String _validatedZipPath(String rootPath, String entryName) {
+    // ZIP paths are POSIX paths. Reject platform-specific absolute paths,
+    // drive prefixes, backslashes and traversal before joining with the root.
+    if (entryName.isEmpty ||
+        entryName.startsWith('/') ||
+        entryName.startsWith(r'\\') ||
+        entryName.contains(r'\\') ||
+        RegExp(r'^[a-zA-Z]:').hasMatch(entryName)) {
+      throw const FormatException('Unsafe ZIP entry path.');
+    }
+    final normalizedName = p.posix.normalize(entryName);
+    if (normalizedName == '.' ||
+        normalizedName == '..' ||
+        normalizedName.startsWith('../') ||
+        normalizedName.split('/').contains('..')) {
+      throw const FormatException('ZIP entry escapes extraction directory.');
+    }
+    final destination = p.normalize(p.join(rootPath, ...normalizedName.split('/')));
+    if (!p.isWithin(rootPath, destination)) {
+      throw const FormatException('ZIP entry escapes extraction directory.');
+    }
+    return destination;
+  }
+
   static Future<int> extractZip(File zipFile, Directory targetDir) async {
     final bytes = await zipFile.readAsBytes();
     final data = ByteData.sublistView(bytes);
     if (!targetDir.existsSync()) targetDir.createSync(recursive: true);
+    final rootPath = await targetDir.resolveSymbolicLinks();
 
     int eocdPos = -1;
     for (int i = bytes.length - 22; i >= 0 && i >= bytes.length - 65557; i--) {
-      if (data.getUint32(i, Endian.little) == 0x06054b50) {
+      if (i + 4 <= bytes.length && data.getUint32(i, Endian.little) == 0x06054b50) {
         eocdPos = i;
         break;
       }
     }
-    if (eocdPos < 0) throw const FormatException('Invalid ZIP archive.');
+    if (eocdPos < 0 || eocdPos + 22 > bytes.length) {
+      throw const FormatException('Invalid ZIP archive.');
+    }
 
     final totalEntries = data.getUint16(eocdPos + 10, Endian.little);
     var cdPos = data.getUint32(eocdPos + 16, Endian.little);
     final rawInflate = ZLibDecoder(raw: true);
     int extracted = 0;
 
-    for (var idx = 0; idx < totalEntries && cdPos + 46 <= bytes.length; idx++) {
-      if (data.getUint32(cdPos, Endian.little) != 0x02014b50) break;
+    for (var idx = 0; idx < totalEntries; idx++) {
+      if (cdPos < 0 || cdPos + 46 > bytes.length ||
+          data.getUint32(cdPos, Endian.little) != 0x02014b50) {
+        throw const FormatException('Invalid ZIP central directory.');
+      }
+      final madeBy = data.getUint16(cdPos + 4, Endian.little);
       final method = data.getUint16(cdPos + 10, Endian.little);
       final compSize = data.getUint32(cdPos + 20, Endian.little);
       final nameLen = data.getUint16(cdPos + 28, Endian.little);
       final extraLen = data.getUint16(cdPos + 30, Endian.little);
       final commentLen = data.getUint16(cdPos + 32, Endian.little);
+      final externalAttributes = data.getUint32(cdPos + 38, Endian.little);
       final localHeaderOffset = data.getUint32(cdPos + 42, Endian.little);
+      final entryEnd = cdPos + 46 + nameLen + extraLen + commentLen;
+      if (entryEnd > bytes.length) {
+        throw const FormatException('Truncated ZIP central directory.');
+      }
 
-      final entryName = utf8.decode(bytes.sublist(cdPos + 46, cdPos + 46 + nameLen), allowMalformed: true);
-      cdPos += 46 + nameLen + extraLen + commentLen;
+      final entryName = utf8.decode(
+        bytes.sublist(cdPos + 46, cdPos + 46 + nameLen),
+        allowMalformed: false,
+      );
+      cdPos = entryEnd;
 
+      // Reject Unix symbolic links: they can redirect later writes outside root.
+      final hostSystem = madeBy >> 8;
+      final unixMode = (externalAttributes >> 16) & 0xffff;
+      if (hostSystem == 3 && (unixMode & 0xf000) == 0xa000) {
+        throw const FormatException('ZIP symbolic links are not supported.');
+      }
+
+      final destination = _validatedZipPath(rootPath, entryName);
       if (entryName.endsWith('/')) {
-        Directory(p.join(targetDir.path, entryName)).createSync(recursive: true);
+        final dir = Directory(destination);
+        dir.createSync(recursive: true);
+        final resolvedDir = await dir.resolveSymbolicLinks();
+        if (!p.isWithin(rootPath, resolvedDir) && resolvedDir != rootPath) {
+          throw const FormatException('ZIP directory resolves outside extraction root.');
+        }
         continue;
       }
 
+      if (localHeaderOffset + 30 > bytes.length ||
+          data.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
+        throw const FormatException('Invalid ZIP local file header.');
+      }
       final lfhNameLen = data.getUint16(localHeaderOffset + 26, Endian.little);
       final lfhExtraLen = data.getUint16(localHeaderOffset + 28, Endian.little);
       final dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
-      final slice = bytes.sublist(dataStart, dataStart + compSize);
+      final dataEnd = dataStart + compSize;
+      if (dataStart < 0 || dataEnd > bytes.length || dataEnd < dataStart) {
+        throw const FormatException('Invalid ZIP entry data range.');
+      }
+      final slice = bytes.sublist(dataStart, dataEnd);
 
       Uint8List outBytes;
       if (method == 0) {
-        outBytes = slice;
+        outBytes = Uint8List.fromList(slice);
       } else if (method == 8) {
         outBytes = Uint8List.fromList(rawInflate.convert(slice));
       } else {
         continue;
       }
 
-      final outFile = File(p.join(targetDir.path, entryName));
+      final outFile = File(destination);
       outFile.parent.createSync(recursive: true);
+      final resolvedParent = await outFile.parent.resolveSymbolicLinks();
+      if (!p.isWithin(rootPath, resolvedParent) && resolvedParent != rootPath) {
+        throw const FormatException('ZIP file resolves outside extraction root.');
+      }
       await outFile.writeAsBytes(outBytes, flush: true);
       extracted++;
     }
