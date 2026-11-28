@@ -405,6 +405,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
           ),
             ),
           ),
+          ),
         ],
       ),
     );
