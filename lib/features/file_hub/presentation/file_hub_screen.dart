@@ -565,8 +565,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
       client.close(force: true);
     }
 
-    if (!mounted || shareUrl == null) return;
-    await Clipboard.setData(ClipboardData(text: shareUrl));
+    if (!mounted) return;
+    final completedShareUrl = shareUrl;
+    if (completedShareUrl == null) return;
+    await Clipboard.setData(ClipboardData(text: completedShareUrl));
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -634,7 +636,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 border: Border.all(color: Colors.white24),
               ),
               child: SelectableText(
-                shareUrl,
+                completedShareUrl,
                 style: const TextStyle(
                   color: Color(0xFF38BDF8),
                   fontWeight: FontWeight.w800,
@@ -895,7 +897,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               return;
             }
             if (req.contentLength > maxUploadBytes) {
-              req.response.statusCode = HttpStatus.payloadTooLarge;
+              req.response.statusCode = 413;
               await req.response.close();
               return;
             }
@@ -913,20 +915,21 @@ class _FileHubScreenState extends State<FileHubScreen> {
             try {
               await uploadFile.create(exclusive: true);
               uploadCreated = true;
-              sink = uploadFile.openWrite(mode: FileMode.writeOnly);
+              final activeSink = uploadFile.openWrite(mode: FileMode.writeOnly);
+              sink = activeSink;
               await for (final chunk in req) {
                 received += chunk.length;
                 if (received > maxUploadBytes) {
-                  await sink.close();
+                  await activeSink.close();
                   sink = null;
-                  req.response.statusCode = HttpStatus.payloadTooLarge;
+                  req.response.statusCode = 413;
                   await req.response.close();
                   return;
                 }
-                sink.add(chunk);
+                activeSink.add(chunk);
               }
-              await sink.flush();
-              await sink.close();
+              await activeSink.flush();
+              await activeSink.close();
               sink = null;
               uploadCompleted = true;
             } finally {
