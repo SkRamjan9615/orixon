@@ -1010,6 +1010,10 @@ class _LocalMediaPlayerScreenState
   @override
   void dispose() {
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
+    _sysChannel.invokeMethod(
+      'setPlayerScreenLocked',
+      {'locked': false},
+    ).catchError((_) {});
     _hideControlsTimer?.cancel();
     _hudTimer?.cancel();
     _vrGyroTimer?.cancel();
@@ -1380,6 +1384,10 @@ class _LocalMediaPlayerScreenState
                                       tooltip: 'Lock controls',
                                       onPressed: () {
                                         setState(() => _isLocked = !_isLocked);
+                                        _sysChannel.invokeMethod(
+                                          'setPlayerScreenLocked',
+                                          {'locked': _isLocked},
+                                        );
                                         _revealControlsAndResetTimer();
                                       },
                                       icon: Icon(
