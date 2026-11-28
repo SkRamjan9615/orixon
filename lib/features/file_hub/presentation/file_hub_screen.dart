@@ -27,18 +27,17 @@ class FileHubScreen extends StatefulWidget {
 }
 
 enum _FileSection {
-  explorer('Storage Explorer', 'Browse folders & USB drives', Icons.folder_open_rounded, Color(0xFF26E7FF)),
-  downloads('Downloads', 'Downloaded files & videos', Icons.download_rounded, Color(0xFF34D399)),
-  videos('Videos & Movies', '4K, HD & local video files', Icons.movie_creation_outlined, Color(0xFFD552FF)),
-  audio('Audio & Music', 'MP3, FLAC, AAC & soundtracks', Icons.headphones_rounded, Color(0xFFF59E0B)),
-  images('Pictures & Art', 'Photos, wallpapers & covers', Icons.image_outlined, Color(0xFFEC4899)),
-  apks('Apps (APK)', 'Android packages & installers', Icons.android_rounded, Color(0xFF10B981)),
-  archives('ZIP & Playlists', 'Extract .ZIP or import .M3U8', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
-  shareHub('Universal Share Hub', 'Cloud relay, Android sharing & Wi-Fi', Icons.hub_rounded, Color(0xFF26E7FF));
+  explorer('Internal Storage', Icons.folder_open_rounded, Color(0xFF26E7FF)),
+  downloads('Downloads', Icons.download_rounded, Color(0xFF34D399)),
+  videos('Videos & Movies', Icons.movie_creation_outlined, Color(0xFFD552FF)),
+  audio('Audio & Music', Icons.headphones_rounded, Color(0xFFF59E0B)),
+  images('Pictures & Art', Icons.image_outlined, Color(0xFFEC4899)),
+  apks('Apps (APK)', Icons.android_rounded, Color(0xFF10B981)),
+  archives('ZIP & Playlists', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
+  shareHub('Universal Share Hub', Icons.hub_rounded, Color(0xFF26E7FF));
 
-  const _FileSection(this.title, this.subtitle, this.icon, this.color);
+  const _FileSection(this.title, this.icon, this.color);
   final String title;
-  final String subtitle;
   final IconData icon;
   final Color color;
 }
@@ -1547,12 +1546,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                                     color: Colors.white,
                                   ),
                                 ),
-                                Text(
-                                  sec.subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 9.5, color: Colors.white54),
-                                ),
+
                               ],
                             ),
                           ),
