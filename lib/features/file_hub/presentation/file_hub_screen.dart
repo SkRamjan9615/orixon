@@ -1044,11 +1044,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
       if (mounted) setState(() => _httpShareRunning = true);
       var autoStop = true;
       try {
-        final rows = await widget.database.select(widget.database.appSettings).get();
-        for (final row in rows) {
-          if (row.key == 'System & Advanced::Share Hub 15m Auto-Stop') {
-            autoStop = row.value != 'false';
-            break;
+        final db = widget.database;
+        if (db != null) {
+          final rows = await db.select(db.appSettings).get();
+          for (final row in rows) {
+            if (row.key == 'System & Advanced::Share Hub 15m Auto-Stop') {
+              autoStop = row.value != 'false';
+              break;
+            }
           }
         }
       } catch (_) {}
