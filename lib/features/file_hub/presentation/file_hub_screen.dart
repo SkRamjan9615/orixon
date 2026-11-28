@@ -515,7 +515,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     if (filePath == null || !File(filePath).existsSync()) {
       try {
         final picked = await FilePicker.pickFiles();
-        if (picked != null && picked.isNotEmpty && picked.first.path != null) {
+        if (picked.isNotEmpty && picked.first.path != null) {
           filePath = picked.first.path!;
         }
       } catch (_) {}
@@ -536,8 +536,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     // Primary Unblocked Global Cloud Relay: filebin.net (works across Jio/Airtel/Wi-Fi/Worldwide)
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30)
-        
+        ..connectionTimeout = const Duration(seconds: 30);
       final targetUri = Uri.parse('https://filebin.net/$binId/$rawName');
       final req = await client.postUrl(targetUri);
       req.headers.set('User-Agent', 'Orixon/1.0');
@@ -557,8 +556,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     if (shareUrl == null) {
       try {
         final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 30)
-          
+          ..connectionTimeout = const Duration(seconds: 30);
         final req = await client.putUrl(Uri.parse('https://bashupload.com/$rawName'));
         req.contentLength = file.lengthSync();
         await req.addStream(file.openRead());
@@ -733,9 +731,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
       final saveDir = Directory(Platform.isAndroid ? '/storage/emulated/0/Download' : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads');
       if (!saveDir.existsSync()) saveDir.createSync(recursive: true);
       final savePath = p.join(saveDir.path, name);
-      final client = HttpClient()..maxRedirects = 0;
+      if (FileSystemEntity.typeSync(savePath, followLinks: false) ==
+          FileSystemEntityType.link) {
+        throw const FormatException('Refusing to overwrite a symbolic link.');
+      }
+      final client = HttpClient();
       try {
         final req = await client.getUrl(uri);
+        req.followRedirects = false;
         req.headers.set('User-Agent', 'Orixon/1.0');
         final resp = await req.close();
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -849,10 +852,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
               return;
             }
             req.response.headers.set(
-              HttpHeaders.contentDispositionHeader,
+              'content-disposition',
               'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
             );
-            req.response.headers.set(HttpHeaders.xContentTypeOptionsHeader, 'nosniff');
+            req.response.headers.set('x-content-type-options', 'nosniff');
             await req.response.addStream(File(resolvedFile).openRead());
             await req.response.close();
             return;
@@ -879,6 +882,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
               await req.response.close();
               return;
             }
+            if (FileSystemEntity.typeSync(destination, followLinks: false) ==
+                FileSystemEntityType.link) {
+              req.response.statusCode = HttpStatus.forbidden;
+              await req.response.close();
+              return;
+            }
             final sink = File(destination).openWrite();
             var received = 0;
             try {
@@ -887,7 +896,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 if (received > maxUploadBytes) {
                   await sink.close();
                   await File(destination).delete().catchError((_) => File(destination));
-                  req.response.statusCode = HttpStatus.payloadTooLarge;
+                  req.response.statusCode = 413;
                   await req.response.close();
                   return;
                 }
