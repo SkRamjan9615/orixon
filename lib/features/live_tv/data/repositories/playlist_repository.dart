@@ -141,12 +141,11 @@ class PlaylistRepository {
               usedNumbers: usedNumbers,
             );
     } catch (_) {
-      // Keep the channel's true category, but use the reserved Others range
-      // when its category is full. Never allocate outside a defined range.
-      return channelNumberAllocator.allocate(
-        rangeStart: othersCategory.rangeStart,
-        rangeEnd: LiveTvCategories.othersRangeEnd,
-        usedNumbers: usedNumbers,
+      // Do not place a channel in another category's number range. Abort the
+      // transaction so existing playlist data remains intact.
+      throw PlaylistImportException(
+        'No channel numbers remain in category "${category.name}". '
+        'Existing playlist data was not changed.',
       );
     }
   }
@@ -281,29 +280,6 @@ class PlaylistRepository {
           inserted++;
         }
 
-        // If this is a remote IPTV playlist, also propagate fresh dynamic stream links
-        // and true categories to any matching channel inside Custom/Local Playlists!
-        if (isRemotePlaylist) {
-          for (final otherCh in otherPlaylistChannels) {
-            if (otherCh.name.trim().toLowerCase() == normName) {
-              await (database.update(database.channels)
-                    ..where((t) => t.id.equals(otherCh.id)))
-                  .write(
-                ChannelsCompanion(
-                  primaryUrl: Value(source.streamUrl),
-                  categoryId: Value(
-                    otherCh.categoryId == othersCategory.id
-                        ? category.id
-                        : otherCh.categoryId,
-                  ),
-                  logoUrl: Value(
-                    source.logoUrl.isNotEmpty ? source.logoUrl : otherCh.logoUrl,
-                  ),
-                ),
-              );
-            }
-          }
-        }
       }
 
       await (database.update(database.playlists)
