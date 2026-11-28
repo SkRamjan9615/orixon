@@ -90,8 +90,8 @@ class AndroidMediaStoreScanner {
 
   Future<Uint8List?> getVideoThumbnail(
     String uri, {
-    int maxWidth = 480,
-    int maxHeight = 270,
+    int maxWidth = 512,
+    int maxHeight = 288,
   }) {
     if (uri.isEmpty) return Future.value(null);
 
