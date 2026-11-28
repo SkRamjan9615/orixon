@@ -1,1 +1,48 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Privacy Policy — ORIXON</title><style>body{background:#030711;color:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:860px;margin:0 auto;padding:40px 20px;line-height:1.7}h1,h2{color:#38BDF8}a{color:#7DD3FC}.card{background:rgba(15,29,54,.78);border:1px solid rgba(56,189,248,.3);border-radius:18px;padding:28px}</style></head><body><div class="card"><h1>ORIXON Privacy Policy</h1><p><strong>Effective Date:</strong> November 2026 • <strong>Package ID:</strong> <code>org.orixon.app</code></p><h2>1. Zero Telemetry &amp; Local-First Storage</h2><p>ORIXON does not collect, sell, or transmit your personal data, watch history, local media library, or playlists to any tracking server. All settings, playlists, and watch progress are stored locally on your device in an SQLite database.</p><h2>2. Permissions Used</h2><ul><li><strong>Storage / Media:</strong> Required only to scan and play your local videos in Media Hub, browse files in File Hub, and export/restore JSON backups.</li><li><strong>Microphone:</strong> Used strictly when you tap Universal Voice Search.</li><li><strong>Local Network / Wi-Fi:</strong> Used for your own M3U streams, Wi-Fi Web Portal (:8888), Wireless FTP (:2121), and Direct Beam transfers.</li></ul><h2>3. Contact</h2><p>Author: Sk Ramjan Ali • Repository: <a href="https://github.com/SkRamjan9615/orixon">https://github.com/SkRamjan9615/orixon</a></p><p><a href="https://skramjan9615.github.io/orixon/">← Back to ORIXON Home</a></p></div></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Privacy Policy — ORIXON</title>
+  <style>
+    body{background:#030711;color:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;max-width:860px;margin:0 auto;padding:40px 20px;line-height:1.7}
+    h1,h2{color:#38BDF8}a{color:#7DD3FC}.card{background:rgba(15,29,54,.78);border:1px solid rgba(56,189,248,.3);border-radius:18px;padding:28px}
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>ORIXON Privacy Policy</h1>
+  <p><strong>Effective Date:</strong> November 28, 2026 • <strong>Package ID:</strong> <code>org.orixon.app</code></p>
+
+  <h2>1. Local-first operation</h2>
+  <p>ORIXON does not operate an account system, analytics service, or advertising tracker. App settings, playlists, local media metadata, and playback history are stored on your device. ORIXON does not automatically upload your local media library or playback history.</p>
+
+  <h2>2. Network connections you choose to make</h2>
+  <ul>
+    <li><strong>IPTV and M3U playlists:</strong> When you add a playlist or play a stream, your device connects to the URL you supplied. The playlist or stream provider may receive your IP address, request metadata, and any headers or credentials contained in that URL or playlist.</li>
+    <li><strong>WebX browser:</strong> Websites you visit receive the connection information and browser data normally required to serve their pages. Website cookies and privacy practices are controlled by those websites.</li>
+    <li><strong>Cloud Relay:</strong> If you explicitly choose Cloud Relay, the selected file is uploaded to the third-party Filebin service at <code>filebin.net</code>. The share URL contains a random access token. Anyone who obtains that URL or token may be able to download the file. Filebin's own retention, logging, and privacy practices apply. Do not use this feature for confidential or sensitive files.</li>
+    <li><strong>Wi-Fi Web Portal:</strong> If you explicitly start the portal, ORIXON opens a token-protected HTTP server on your local network at port <code>8888</code>. Devices that have the session URL/token can browse files in the current folder and upload files to your Download folder. Stop the portal when finished and use it only on a trusted network.</li>
+    <li><strong>Android sharing:</strong> The Android Sharesheet opens when you choose to share a file. The app or service you select receives the file under that service's own privacy policy.</li>
+  </ul>
+
+  <h2>3. Permissions</h2>
+  <ul>
+    <li><strong>Storage and media access:</strong> Used for the file manager, local media scanning, playback, and backup/restore. Broad file access is requested only for file-management functions that need it.</li>
+    <li><strong>Microphone:</strong> Used for voice search only when you activate it.</li>
+    <li><strong>Network and Wi-Fi:</strong> Used for user-selected streams, browser navigation, cloud relay, and local-network sharing.</li>
+    <li><strong>Install packages:</strong> Used only when you choose to open an APK installer from File Hub or an update flow.</li>
+  </ul>
+
+  <h2>4. Sharing features and current limitations</h2>
+  <p>The built-in FTP server is currently disabled while its authentication and path isolation are being redesigned. “Direct Beam” currently invokes Android's system Sharesheet; it is not a proprietary peer-to-peer transfer protocol.</p>
+
+  <h2>5. Data retention and control</h2>
+  <p>Local database information remains on your device until you clear it or uninstall the app. Files you upload to third-party services are subject to those services' retention and deletion policies; ORIXON cannot guarantee deletion from those services.</p>
+
+  <h2>6. Contact</h2>
+  <p>Author: Sk Ramjan Ali • Repository: <a href="https://github.com/SkRamjan9615/orixon">https://github.com/SkRamjan9615/orixon</a></p>
+  <p><a href="https://skramjan9615.github.io/orixon/">← Back to ORIXON Home</a></p>
+</div>
+</body>
+</html>
