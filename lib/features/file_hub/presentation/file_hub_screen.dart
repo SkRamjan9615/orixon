@@ -1089,7 +1089,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
     }
     try {
       await _detectLocalIp();
-      if (!_httpShareRunning) await _toggleHttpShare(true);
+      if (!_httpShareRunning) {
+        await _toggleHttpShare(true);
+        if (!_httpShareRunning) return;
+      }
       _lanRadarSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 48888, reuseAddress: true)..broadcastEnabled = true;
       _lanRadarSocket!.listen((ev) {
         if (ev == RawSocketEvent.read) {
