@@ -68,6 +68,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   int _activeTabIndex = 0;
 
   String _currentUrl = 'https://duckduckgo.com';
+  String _searchEngine = 'DuckDuckGo';
   int _progress = 0;
   final bool _adBlock = true;
 
@@ -106,10 +107,20 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
           final list = (jsonDecode(r.value) as List)
               .map((e) => _WebShortcut.fromJson(Map<String, dynamic>.from(e as Map)))
               .toList();
-          if (mounted) {
-            setState(() => _shortcuts = list);
-          }
+          _shortcuts = list;
+        } else if (r.key == 'History & Privacy::WebX Search Engine') {
+          _searchEngine = r.value;
         }
+      }
+      if (mounted) {
+        final homeUrl = _searchHomeUrl;
+        setState(() {
+          if (_tabs.length == 1 && _tabs.first.showHome) {
+            _tabs.first.title = _searchEngine;
+            _tabs.first.url = homeUrl;
+            _currentUrl = homeUrl;
+          }
+        });
       }
     } catch (_) {}
   }
@@ -172,6 +183,25 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     }
   }
 
+  String get _searchHomeUrl => switch (_searchEngine) {
+    'Google' => 'https://www.google.com',
+    'Brave Search' => 'https://search.brave.com',
+    'Startpage' => 'https://www.startpage.com',
+    'Bing' => 'https://www.bing.com',
+    _ => 'https://duckduckgo.com',
+  };
+
+  String _searchUrlFor(String query) {
+    final q = Uri.encodeQueryComponent(query);
+    return switch (_searchEngine) {
+      'Google' => 'https://www.google.com/search?q=$q',
+      'Brave Search' => 'https://search.brave.com/search?q=$q',
+      'Startpage' => 'https://www.startpage.com/sp/search?query=$q',
+      'Bing' => 'https://www.bing.com/search?q=$q',
+      _ => 'https://duckduckgo.com/?q=$q',
+    };
+  }
+
   void _navigateTo(String rawInput) {
     final input = rawInput.trim();
     if (input.isEmpty) return;
@@ -182,8 +212,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     if (looksLikeDomain) {
       url = input.startsWith('http') ? input : 'https://$input';
     } else {
-      final q = Uri.encodeQueryComponent(input);
-      url = 'https://duckduckgo.com/?q=$q';
+      url = _searchUrlFor(input);
     }
 
     setState(() {
@@ -365,7 +394,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     FilledButton.icon(
                       onPressed: () {
                         setState(() {
-                          _tabs.add(_BrowserTab(title: 'DuckDuckGo', url: 'https://duckduckgo.com', showHome: true));
+                          _tabs.add(_BrowserTab(title: _searchEngine, url: _searchHomeUrl, showHome: true));
                           _activeTabIndex = _tabs.length - 1;
                           _urlCtrl.clear();
                         });
@@ -414,7 +443,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                             if (_tabs.length <= 1) {
                               setState(() {
                                 _tabs[0].showHome = true;
-                                _tabs[0].title = 'DuckDuckGo';
+                                _tabs[0].title = _searchEngine;
                                 _urlCtrl.clear();
                               });
                               Navigator.pop(ctx);
@@ -588,9 +617,9 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                       child: const Icon(Icons.shield_rounded, color: Colors.white, size: 36),
                     ),
                     const SizedBox(height: 12),
-                    const Text(
-                      'DuckDuckGo',
-                      style: TextStyle(
+                    Text(
+                      _searchEngine,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 28,
                         fontWeight: FontWeight.w900,
@@ -787,7 +816,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'DuckDuckGo Home',
+                      tooltip: '$_searchEngine Home',
                       onPressed: () => setState(() {
                         _activeTab.showHome = true;
                         _urlCtrl.clear();
@@ -815,7 +844,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                                 onSubmitted: _navigateTo,
                                 style: const TextStyle(color: Colors.white, fontSize: 12.5),
                                 decoration: const InputDecoration(
-                                  hintText: 'Search DuckDuckGo or type a URL...',
+                                  hintText: 'Search $_searchEngine or type a URL...',
                                   hintStyle: TextStyle(color: Colors.white38, fontSize: 12),
                                   border: InputBorder.none,
                                   isDense: true,
