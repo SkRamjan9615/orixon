@@ -50,6 +50,33 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     with SingleTickerProviderStateMixin {
   int _navIndex = 0;
   bool _showAllRecentChannels = false;
+  final Map<String, bool> _moduleEnabled = {
+    'TV module': true,
+    'Media Hub module': true,
+    'File Hub module': true,
+    'Share Hub module': true,
+    'WebX module': true,
+  };
+  bool _doubleBackToExit = false;
+  DateTime? _lastBackPressedAt;
+
+  Future<void> _loadWorkspaceSettings() async {
+    try {
+      final rows = await widget.database.select(widget.database.appSettings).get();
+      final values = {for (final row in rows) row.key: row.value};
+      if (!mounted) return;
+      setState(() {
+        for (final module in _moduleEnabled.keys) {
+          _moduleEnabled[module] =
+              values['System & Advanced::$module'] != 'false';
+        }
+        _doubleBackToExit =
+            values['System & Advanced::Double-Back to Exit'] == 'true';
+      });
+    } catch (_) {}
+  }
+
+  bool _moduleIsEnabled(String key) => _moduleEnabled[key] ?? true;
   String _networkType = 'offline';
   bool _screensaverActive = false;
   bool _showStartupIntro = true;
@@ -259,6 +286,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   void initState() {
     super.initState();
     _refreshNetworkStatus();
+    _loadWorkspaceSettings();
     _startNetflixStyleIntro();
     _syncTvInterfaceSetting();
     _syncTvInterfaceMode();
@@ -381,12 +409,31 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     } else if (_showSearchModal) {
       setState(() => _showSearchModal = false);
     } else if (_subScreen != null) {
+      final leavingSettings = _subScreen == 'SETTINGS';
       setState(() {
         _subScreen = null;
         _searchInitialChannelId = null;
       });
+      if (leavingSettings) unawaited(_loadWorkspaceSettings());
     } else if (_navIndex != 0) {
       setState(() => _navIndex = 0);
+    } else if (_doubleBackToExit) {
+      final now = DateTime.now();
+      final last = _lastBackPressedAt;
+      if (last != null && now.difference(last) <= const Duration(seconds: 2)) {
+        SystemNavigator.pop();
+      } else {
+        _lastBackPressedAt = now;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Press Back again to exit'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
     }
   }
 
@@ -629,7 +676,8 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         !_screensaverActive &&
         !_showSearchModal &&
         _subScreen == null &&
-        _navIndex == 0;
+        _navIndex == 0 &&
+        !_doubleBackToExit;
 
     return PopScope(
       canPop: canExit,
@@ -979,31 +1027,39 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         'ADVANCED SETTINGS • Picture, Audio & System',
       ),
     ];
+    final visibleItems = items.asMap().entries.where((entry) {
+      final label = entry.value.$1;
+      return switch (label) {
+        'TV' => _moduleIsEnabled('TV module'),
+        'MEDIA HUB' => _moduleIsEnabled('Media Hub module'),
+        'FILE HUB' => _moduleIsEnabled('File Hub module'),
+        'WEBX' => _moduleIsEnabled('WebX module'),
+        _ => true,
+      };
+    }).toList(growable: false);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ...List.generate(items.length, (i) {
-          final item = items[i];
-          final sel = _navIndex == i;
+        ...List.generate(visibleItems.length, (i) {
+          final entry = visibleItems[i];
+          final itemIndex = entry.key;
+          final item = entry.value;
+          final sel = _navIndex == itemIndex;
           return Padding(
             padding: EdgeInsets.only(bottom: compact ? 8 : 12),
             child: _OsFocus(
               autofocus: i == 0,
               onFocus: () => _setAmbient(item.$3, item.$4),
               onTap: () => setState(() {
-                _navIndex = i;
-                if (i == 0) {
-                  _subScreen = 'LIVE TV';
-                } else if (i == 1) {
-                  _subScreen = 'MEDIA HUB';
-                } else if (i == 2) {
-                  _subScreen = 'FILE HUB';
-                } else if (i == 3) {
-                  _subScreen = 'WEBX';
-                } else if (i == 4) {
-                  _subScreen = 'SETTINGS';
-                }
+                _navIndex = itemIndex;
+                _subScreen = switch (item.$1) {
+                  'TV' => 'LIVE TV',
+                  'MEDIA HUB' => 'MEDIA HUB',
+                  'FILE HUB' => 'FILE HUB',
+                  'WEBX' => 'WEBX',
+                  _ => 'SETTINGS',
+                };
               }),
               builder: (_, f) {
                 final active = sel || f;
@@ -1074,13 +1130,20 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   }
 
   Widget _buildMobileBottomDock() {
-    const items = [
-      ('TV', Icons.live_tv_rounded),
-      ('Media', Icons.movie_creation_outlined),
-      ('File Hub', Icons.folder_copy_rounded),
-      ('WebX', Icons.public_rounded),
-      ('Settings', Icons.tune_rounded),
+    const allItems = <(int, String, IconData)>[
+      (0, 'TV', Icons.live_tv_rounded),
+      (1, 'Media', Icons.movie_creation_outlined),
+      (2, 'File Hub', Icons.folder_copy_rounded),
+      (3, 'WebX', Icons.public_rounded),
+      (4, 'Settings', Icons.tune_rounded),
     ];
+    final items = allItems.where((item) => switch (item.$1) {
+      0 => _moduleIsEnabled('TV module'),
+      1 => _moduleIsEnabled('Media Hub module'),
+      2 => _moduleIsEnabled('File Hub module'),
+      3 => _moduleIsEnabled('WebX module'),
+      _ => true,
+    }).toList(growable: false);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
       decoration: BoxDecoration(
@@ -1091,27 +1154,30 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: List.generate(items.length, (i) {
-          final sel = _navIndex == i;
+          final item = items[i];
+          final selected = _navIndex == item.$1;
           return GestureDetector(
             onTap: () => setState(() {
-              _navIndex = i;
-              if (i == 0) _subScreen = 'LIVE TV';
-              if (i == 1) _subScreen = 'MEDIA HUB';
-              if (i == 2) _subScreen = 'FILE HUB';
-              if (i == 3) _subScreen = 'WEBX';
-              if (i == 4) _subScreen = 'SETTINGS';
+              _navIndex = item.$1;
+              _subScreen = switch (item.$1) {
+                0 => 'LIVE TV',
+                1 => 'MEDIA HUB',
+                2 => 'FILE HUB',
+                3 => 'WEBX',
+                _ => 'SETTINGS',
+              };
             }),
             child: Row(
               children: [
                 Icon(
-                  items[i].$2,
+                  item.$3,
                   size: 20,
-                  color: sel ? OsTokens.cyan : OsTokens.textSoft,
+                  color: selected ? OsTokens.cyan : OsTokens.textSoft,
                 ),
-                if (sel) ...[
+                if (selected) ...[
                   const SizedBox(width: 6),
                   Text(
-                    items[i].$1,
+                    item.$2,
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -1127,30 +1193,87 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-
-
   // ===========================================================================
   // MAIN CONTENT CANVAS (Adaptive for Widescreen TV/Desktop & Portrait Phone)
   // ===========================================================================
   Widget _buildMainContent({required bool isWide, required bool compact}) {
+    final showChannels = _moduleIsEnabled('TV module');
+    final showVideos = _moduleIsEnabled('Media Hub module');
     if (!isWide) {
-      // Portrait Mobile Scrollable View
       return ListView(
         children: [
+          if (showChannels) ...[
+            _buildHeader(
+              'Recently Used Channels',
+              _showAllRecentChannels ? 'Show Less' : 'See All',
+              () => setState(() {
+                _showAllRecentChannels = !_showAllRecentChannels;
+              }),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: _showAllRecentChannels ? 256 : 80,
+              child: _buildChannelsRow(),
+            ),
+          ],
+          if (showChannels && showVideos) const SizedBox(height: 16),
+          if (showVideos) ...[
+            _buildHeader(
+              'Recently Watched Videos',
+              'See All',
+              () => setState(() {
+                _navIndex = 1;
+                _subScreen = 'MEDIA HUB';
+              }),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(height: 130, child: _buildVideosRow()),
+          ],
+          if (!showChannels && !showVideos)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'All entertainment modules are turned off. Enable a module in Settings.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: OsTokens.textSoft),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    if (!showChannels && !showVideos) {
+      return const Center(
+        child: Text(
+          'All entertainment modules are turned off. Enable a module in Settings.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: OsTokens.textSoft),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Spacer(flex: 8),
+        if (showChannels) ...[
           _buildHeader(
             'Recently Used Channels',
             _showAllRecentChannels ? 'Show Less' : 'See All',
-
             () => setState(() {
               _showAllRecentChannels = !_showAllRecentChannels;
             }),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: _showAllRecentChannels ? 256 : 80,
+          SizedBox(height: compact ? 5 : 7),
+          Expanded(
+            flex: showVideos ? (_showAllRecentChannels ? 40 : 23) : 60,
             child: _buildChannelsRow(),
           ),
-          const SizedBox(height: 16),
+        ],
+        if (showChannels && showVideos)
+          SizedBox(height: compact ? 8 : 12),
+        if (showVideos) ...[
           _buildHeader(
             'Recently Watched Videos',
             'See All',
@@ -1159,51 +1282,15 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
               _subScreen = 'MEDIA HUB';
             }),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 130,
+          SizedBox(height: compact ? 5 : 7),
+          Expanded(
+            flex: showChannels ? (_showAllRecentChannels ? 21 : 30) : 60,
             child: _buildVideosRow(),
           ),
         ],
-      );
-    }
-
-    // Widescreen TV / Google TV / Windows / Mac Flex Layout
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Spacer(flex: 8),
-        _buildHeader(
-          'Recently Used Channels',
-          _showAllRecentChannels ? 'Show Less' : 'See All',
-          () => setState(() {
-            _showAllRecentChannels = !_showAllRecentChannels;
-          }),
-        ),
-        SizedBox(height: compact ? 5 : 7),
-        Expanded(
-          flex: _showAllRecentChannels ? 40 : 23,
-          child: _buildChannelsRow(),
-        ),
-        SizedBox(height: compact ? 8 : 12),
-        _buildHeader(
-          'Recently Watched Videos',
-          'See All',
-          () => setState(() {
-            _navIndex = 1;
-            _subScreen = 'MEDIA HUB';
-          }),
-        ),
-        SizedBox(height: compact ? 5 : 7),
-        Expanded(
-          flex: _showAllRecentChannels ? 21 : 30,
-          child: _buildVideosRow(),
-        ),
       ],
     );
   }
-
-
 
   Widget _buildHeader(String title, String trailing, VoidCallback onTap) {
     return Row(
