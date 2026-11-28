@@ -27,14 +27,14 @@ class FileHubScreen extends StatefulWidget {
 }
 
 enum _FileSection {
-  explorer('Internal Storage', Icons.folder_open_rounded, Color(0xFF26E7FF)),
+  explorer('Internal Storage', Icons.folder_open_rounded, Color(0xFF38BDF8)),
   downloads('Downloads', Icons.download_rounded, Color(0xFF34D399)),
   videos('Videos & Movies', Icons.movie_creation_outlined, Color(0xFFD552FF)),
   audio('Audio & Music', Icons.headphones_rounded, Color(0xFFF59E0B)),
   images('Pictures & Art', Icons.image_outlined, Color(0xFFEC4899)),
   apks('Apps (APK)', Icons.android_rounded, Color(0xFF10B981)),
   archives('ZIP & Playlists', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
-  shareHub('Universal Share Hub', Icons.hub_rounded, Color(0xFF26E7FF));
+  shareHub('Universal Share Hub', Icons.hub_rounded, Color(0xFF38BDF8));
 
   const _FileSection(this.title, this.icon, this.color);
   final String title;
@@ -68,7 +68,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
   static const MethodChannel _sysChannel = MethodChannel('com.example.orixon/system_tools');
   static const Color _bg = Colors.transparent;
   static const Color _surface = Color(0xFF0C1526);
-  static const Color _cyan = Color(0xFF26E7FF);
+  static const Color _cyan = Color(0xFF38BDF8);
   static const Color _gold = Color(0xFFF59E0B);
 
   _FileSection _activeSection = _FileSection.explorer;
@@ -2022,7 +2022,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           gradient: RadialGradient(
             center: Alignment(0.6, -0.5),
             radius: 1.2,
-            colors: [Color(0xFF0B203E), _bg],
+            colors: [Color(0xFF0E1729), _bg],
           ),
         ),
         child: SafeArea(
