@@ -12,11 +12,13 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/database/app_database.dart';
 import '../../local_media/presentation/local_media_player_screen.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 
 class WebxBrowserScreen extends StatefulWidget {
-  const WebxBrowserScreen({super.key, this.database, this.initialQuery});
+  const WebxBrowserScreen({super.key, this.database, this.initialQuery, this.onBack});
   final AppDatabase? database;
   final String? initialQuery;
+  final VoidCallback? onBack;
 
   @override
   State<WebxBrowserScreen> createState() => _WebxBrowserScreenState();
@@ -610,6 +612,15 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
       color: _ddgBg,
       child: Stack(
         children: [
+          Positioned(
+            top: 10,
+            left: 12,
+            child: OrixonLogoBackButton(
+              onPressed: widget.onBack ??
+                  () => Navigator.of(context).maybePop(),
+              size: 30,
+            ),
+          ),
           // Top-right minimal Tabs & Downloads buttons on Home Page
           Positioned(
             top: 10,
