@@ -126,27 +126,18 @@ class PlaylistRepository {
         !usedNumbers.contains(currentNumber)) {
       return currentNumber;
     }
-    try {
-      return currentNumber != null
-          ? channelNumberAllocator.keepOrAllocate(
-              currentNumber: currentNumber,
-              rangeStart: category.rangeStart,
-              rangeEnd: category.rangeEnd,
-              usedNumbers: usedNumbers,
-            )
-          : channelNumberAllocator.allocate(
-              rangeStart: category.rangeStart,
-              rangeEnd: category.rangeEnd,
-              usedNumbers: usedNumbers,
-            );
-    } catch (_) {
-      // Do not place a channel in another category's number range. Abort the
-      // transaction so existing playlist data remains intact.
-      throw PlaylistImportException(
-        'No channel numbers remain in category "${category.name}". '
-        'Existing playlist data was not changed.',
-      );
-    }
+    return currentNumber != null
+        ? channelNumberAllocator.keepOrAllocate(
+            currentNumber: currentNumber,
+            rangeStart: category.rangeStart,
+            rangeEnd: category.rangeEnd,
+            usedNumbers: usedNumbers,
+          )
+        : channelNumberAllocator.allocate(
+            rangeStart: category.rangeStart,
+            rangeEnd: category.rangeEnd,
+            usedNumbers: usedNumbers,
+          );
   }
 
   Future<PlaylistImportResult> importM3u({
