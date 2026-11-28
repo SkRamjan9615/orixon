@@ -519,7 +519,21 @@ class _FileHubScreenState extends State<FileHubScreen> {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
       await dialog;
       if (mounted) {
-        _showSnack('Extracted $count files to ${target.path}');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Extracted $count files.'),
+            action: SnackBarAction(
+              label: 'OPEN FOLDER',
+              onPressed: () {
+                setState(() {
+                  _activeSection = _FileSection.explorer;
+                  _currentPath = target.path;
+                });
+                _loadEntries();
+              },
+            ),
+          ),
+        );
         await _loadEntries();
       }
     } catch (error) {
