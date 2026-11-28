@@ -11,7 +11,10 @@ android {
     namespace = "org.orixon.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
-    // The Termux/QEMU environment needs a local NDK shim; CI uses the real SDK NDK.\n    if (System.getenv("CI") != "true") {\n        ndkPath = "/tmp/jni-ndk-shim"\n    }
+    // The Termux/QEMU environment needs a local NDK shim; CI uses the real SDK NDK.
+    if (System.getenv("CI") != "true") {
+        ndkPath = "/tmp/jni-ndk-shim"
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
