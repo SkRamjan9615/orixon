@@ -406,8 +406,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
         await _showZipExtractionOptions(entity);
         return;
       }
-      if (ext == '.m3u' || ext == '.m3u8') {
-        await _importM3uToLiveTv(entity);
+      if (const {
+        '.txt', '.json', '.srt', '.vtt', '.m3u', '.m3u8', '.log', '.csv',
+      }.contains(ext)) {
+        if (ext == '.m3u' || ext == '.m3u8') {
+          await _importM3uToLiveTv(entity);
+        } else {
+          await _showTextFile(entity);
+        }
         return;
       }
       if (Platform.isAndroid) {
@@ -583,6 +589,178 @@ class _FileHubScreenState extends State<FileHubScreen> {
     }
     setState(() => _selectedPaths.clear());
     await _loadEntries();
+  }
+
+  Future<void> _createNewFolder() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('New Folder'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Folder name'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCEL')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('CREATE'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || !mounted) return;
+    if (name.contains('/') || name.contains('\\') || name == '.' || name == '..') {
+      _showSnack('Invalid folder name.');
+      return;
+    }
+    try {
+      final folder = Directory(p.join(_currentPath, name));
+      if (await folder.exists()) {
+        _showSnack('A folder with that name already exists.');
+        return;
+      }
+      await folder.create();
+      await _loadEntries();
+      _showSnack('Folder created.');
+    } catch (error) {
+      _showSnack('Could not create folder: $error');
+    }
+  }
+
+  Future<bool> _filesHaveSameContent(File first, File second) async {
+    try {
+      final firstLength = await first.length();
+      if (firstLength != await second.length() || firstLength > 64 * 1024 * 1024) {
+        return false;
+      }
+      final a = await first.openRead().fold<BytesBuilder>(
+        BytesBuilder(copy: false),
+        (builder, chunk) => builder..add(chunk),
+      );
+      final b = await second.openRead().fold<BytesBuilder>(
+        BytesBuilder(copy: false),
+        (builder, chunk) => builder..add(chunk),
+      );
+      final aa = a.takeBytes();
+      final bb = b.takeBytes();
+      if (aa.length != bb.length) return false;
+      for (var i = 0; i < aa.length; i++) {
+        if (aa[i] != bb[i]) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _findDuplicateFiles() async {
+    final root = Directory(_currentPath);
+    if (!await root.exists()) return;
+    _showSnack('Scanning current folder for duplicate files...');
+    final bySize = <int, List<File>>{};
+    var scanned = 0;
+    try {
+      await for (final entity in root.list(recursive: true, followLinks: false)) {
+        if (entity is! File ||
+            FileSystemEntity.typeSync(entity.path, followLinks: false) !=
+                FileSystemEntityType.file) continue;
+        scanned++;
+        if (scanned > 5000) break;
+        final size = await entity.length();
+        if (size > 0 && size <= 64 * 1024 * 1024) {
+          bySize.putIfAbsent(size, () => []).add(entity);
+        }
+      }
+      final groups = <List<File>>[];
+      for (final files in bySize.values.where((items) => items.length > 1)) {
+        final remaining = [...files];
+        while (remaining.length > 1) {
+          final first = remaining.removeAt(0);
+          final duplicates = <File>[first];
+          for (final candidate in [...remaining]) {
+            if (await _filesHaveSameContent(first, candidate)) {
+              duplicates.add(candidate);
+              remaining.remove(candidate);
+            }
+          }
+          if (duplicates.length > 1) groups.add(duplicates);
+        }
+      }
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: _surface,
+          title: const Text('Duplicate Files'),
+          content: SizedBox(
+            width: 480,
+            height: 420,
+            child: groups.isEmpty
+                ? const Center(child: Text('No identical files found in this folder.'))
+                : ListView(
+                    children: [
+                      for (var i = 0; i < groups.length; i++) ...[
+                        Text(
+                          'Group ${i + 1} • ${_formatBytes(await groups[i].first.length())}',
+                          style: const TextStyle(color: _cyan, fontWeight: FontWeight.w800),
+                        ),
+                        for (final file in groups[i])
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.insert_drive_file_outlined),
+                            title: Text(p.basename(file.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(file.path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                    ],
+                  ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CLOSE')),
+          ],
+        ),
+      );
+    } catch (error) {
+      _showSnack('Duplicate scan failed: $error');
+    }
+  }
+
+  Future<void> _showTextFile(File file) async {
+    try {
+      if (await file.length() > 2 * 1024 * 1024) {
+        _showSnack('Text preview is limited to 2 MB.');
+        return;
+      }
+      final content = await file.readAsString();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: _surface,
+          title: Text(p.basename(file.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+          content: SizedBox(
+            width: 620,
+            height: 520,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                content,
+                style: const TextStyle(color: Colors.white70, fontFamily: 'monospace', fontSize: 12),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CLOSE')),
+          ],
+        ),
+      );
+    } catch (error) {
+      _showSnack('Could not open text file: $error');
+    }
   }
 
   Future<void> _cleanJunkFiles() async {
@@ -1564,6 +1742,27 @@ class _FileHubScreenState extends State<FileHubScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'New Folder',
+                    onPressed: _activeSection == _FileSection.explorer
+                        ? _createNewFolder
+                        : null,
+                    icon: const Icon(Icons.create_new_folder_rounded, color: _cyan),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'File tools',
+                    color: _surface,
+                    onSelected: (value) {
+                      if (value == 'duplicates') _findDuplicateFiles();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'duplicates',
+                        child: Text('Find Duplicate Files'),
+                      ),
+                    ],
+                    icon: const Icon(Icons.more_vert_rounded, color: _cyan),
+                  ),
                   IconButton(
                     tooltip: _showHidden ? 'Hide Hidden Files' : 'Show Hidden Files',
                     onPressed: () async {
