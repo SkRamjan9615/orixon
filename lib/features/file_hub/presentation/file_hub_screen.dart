@@ -164,7 +164,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
     final rootPath = volume?.path ?? (_volumes.isNotEmpty ? _volumes.first.path : _currentPath);
     final parent = p.dirname(_currentPath);
     if (!p.equals(p.normalize(_currentPath), p.normalize(rootPath)) &&
-        p.isWithin(rootPath, parent) &&
+        (p.equals(p.normalize(parent), p.normalize(rootPath)) ||
+            p.isWithin(rootPath, parent)) &&
         Directory(parent).existsSync()) {
       setState(() => _currentPath = parent);
       _loadEntries();
