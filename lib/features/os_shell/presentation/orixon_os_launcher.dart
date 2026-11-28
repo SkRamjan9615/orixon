@@ -2560,10 +2560,12 @@ class _RealTimeUniversalSearchBodyState
     }
 
     // 2. Exact channel name match
-    if (widget.tvEnabled) for (final c in _channels) {
-      if (c.name.toLowerCase().trim() == clean) {
-        widget.onPlayChannel(c, _channels);
-        return;
+    if (widget.tvEnabled) {
+      for (final c in _channels) {
+        if (c.name.toLowerCase().trim() == clean) {
+          widget.onPlayChannel(c, _channels);
+          return;
+        }
       }
     }
 
