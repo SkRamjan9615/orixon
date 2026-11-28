@@ -2252,7 +2252,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
 class _OsFocus extends StatefulWidget {
   final Widget Function(BuildContext, bool) builder;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
   final VoidCallback? onFocus;
   final double scale;
   final bool autofocus;
@@ -2260,7 +2259,6 @@ class _OsFocus extends StatefulWidget {
   const _OsFocus({
     required this.builder,
     required this.onTap,
-    this.onLongPress,
     this.onFocus,
     this.scale = 1.03,
     this.autofocus = false,
