@@ -548,7 +548,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                       if (_isListView) {
                         return ListView.separated(
                           itemCount: filtered.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final video = filtered[index];
