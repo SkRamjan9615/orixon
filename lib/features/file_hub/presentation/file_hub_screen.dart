@@ -141,6 +141,43 @@ class _FileHubScreenState extends State<FileHubScreen> {
     return true;
   }).toList(growable: false);
 
+  void _handleFileHubBack() {
+    if (_selectedPaths.isNotEmpty) {
+      setState(_selectedPaths.clear);
+      return;
+    }
+    if (_activeSection != _FileSection.explorer) {
+      setState(() => _activeSection = _FileSection.explorer);
+      _loadEntries();
+      return;
+    }
+    final volume = _volumes
+        .where((item) =>
+            p.equals(p.normalize(item.path), p.normalize(_currentPath)) ||
+            p.isWithin(item.path, _currentPath))
+        .fold<_StorageVolumeInfo?>(
+          null,
+          (best, item) => best == null || item.path.length > best.path.length
+              ? item
+              : best,
+        );
+    final rootPath = volume?.path ?? (_volumes.isNotEmpty ? _volumes.first.path : _currentPath);
+    final parent = p.dirname(_currentPath);
+    if (!p.equals(p.normalize(_currentPath), p.normalize(rootPath)) &&
+        p.isWithin(rootPath, parent) &&
+        Directory(parent).existsSync()) {
+      setState(() => _currentPath = parent);
+      _loadEntries();
+      return;
+    }
+    final onBack = widget.onBack;
+    if (onBack != null) {
+      onBack();
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
   Future<void> _initFileHub() async {
     setState(() => _isLoading = true);
     await _detectLocalIp();
@@ -2002,8 +2039,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                         itemBuilder: (_, idx) {
                           if (idx == 0) {
                             return OrixonLogoBackButton(
-                              onPressed: widget.onBack ??
-                                  () => Navigator.of(context).maybePop(),
+                              onPressed: _handleFileHubBack,
                               size: 28,
                             );
                           }
