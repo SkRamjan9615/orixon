@@ -613,14 +613,16 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             database: widget.database,
             enablePlayback: widget.enablePlayback,
             initialChannelId: _searchInitialChannelId,
+            onBack: _handleBack,
           ),
-        'MEDIA HUB' => const LocalMediaScreen(),
-        'FILE HUB' => FileHubScreen(database: widget.database),
+        'MEDIA HUB' => LocalMediaScreen(onBack: _handleBack),
+        'FILE HUB' => FileHubScreen(database: widget.database, onBack: _handleBack),
         'WEBX' => WebxBrowserScreen(
             database: widget.database,
             initialQuery: _webxInitialQuery,
+            onBack: _handleBack,
           ),
-        'SETTINGS' => SettingsScreen(database: widget.database),
+        'SETTINGS' => SettingsScreen(database: widget.database, onBack: _handleBack),
         _ => _buildRoutedScreen(_subScreen!),
       };
       return PopScope(
