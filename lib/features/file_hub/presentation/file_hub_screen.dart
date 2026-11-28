@@ -168,16 +168,40 @@ class _FileHubScreenState extends State<FileHubScreen> {
 
   Future<void> _detectLocalIp() async {
     try {
-      final ifaces = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
+      final ifaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
       for (final iface in ifaces) {
         for (final addr in iface.addresses) {
-          if (!addr.isLoopback && (addr.address.startsWith('192.168.') || addr.address.startsWith('10.') || addr.address.startsWith('172.'))) {
+          if (!addr.isLoopback &&
+              (addr.address.startsWith('192.168.') ||
+                  addr.address.startsWith('10.') ||
+                  addr.address.startsWith('172.'))) {
             _localIp = addr.address;
             return;
           }
         }
       }
     } catch (_) {}
+    if (Platform.isAndroid) {
+      try {
+        _localIp = await _sysChannel.invokeMethod<String>('getLocalWifiIp') ??
+            '127.0.0.1';
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _openHotspotSettings() async {
+    if (!Platform.isAndroid) {
+      _showSnack('Hotspot settings are available on Android devices.');
+      return;
+    }
+    try {
+      await _sysChannel.invokeMethod('openHotspotSettings');
+    } catch (error) {
+      _showSnack('Could not open hotspot settings: $error');
+    }
   }
 
   Future<void> _checkStorageAccessAndVolumes() async {
@@ -1273,10 +1297,19 @@ class _FileHubScreenState extends State<FileHubScreen> {
               onTap: () => _toggleHttpShare(!_httpShareRunning),
             ),
             _shareCard(
+              icon: Icons.wifi_tethering_rounded,
+              title: 'Hotspot Settings',
+              subtitle: 'Open Android hotspot and Wi-Fi sharing controls',
+              badge: 'DEVICE SETTINGS',
+              color: const Color(0xFF38BDF8),
+              active: false,
+              onTap: _openHotspotSettings,
+            ),
+            _shareCard(
               icon: Icons.dns_rounded,
-              title: 'FTP Client',
+              title: 'FTP Client (In Development)',
               subtitle: 'Connect to an FTP / FTPS server to browse and transfer files',
-              badge: 'CLIENT',
+              badge: 'COMING SOON',
               color: _gold,
               active: false,
               onTap: _showFtpClientComingSoon,
@@ -1643,10 +1676,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        itemCount: _FileSection.values.length,
+                        itemCount: _visibleSections.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (_, idx) {
-                          final sec = _FileSection.values[idx];
+                          final sec = _visibleSections[idx];
                           return ChoiceChip(
                             selected: _activeSection == sec,
                             avatar: Icon(sec.icon, size: 15, color: sec.color),
