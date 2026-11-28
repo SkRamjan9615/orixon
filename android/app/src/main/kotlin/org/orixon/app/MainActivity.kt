@@ -959,17 +959,22 @@ class OrixonWebxPlatformView(
     init {
         webView.setBackgroundColor(Color.parseColor("#080E1A"))
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
 
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = true
-            allowContentAccess = true
+            databaseEnabled = false
+            mediaPlaybackRequiresUserGesture = true
+            allowFileAccess = false
+            allowContentAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
@@ -988,6 +993,17 @@ class OrixonWebxPlatformView(
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val target = request?.url ?: return true
+                val scheme = target.scheme?.lowercase()
+                // The browser must never navigate to file:, content:, javascript:, or app-specific schemes.
+                return scheme != "https" && scheme != "http" ||
+                    target.host.isNullOrBlank() || target.userInfo.isNotEmpty()
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 mainHandler.post { WebxViewHolder.channel?.invokeMethod("onPageStarted", mapOf("url" to (url ?: ""))) }
@@ -1020,7 +1036,16 @@ class OrixonWebxPlatformView(
         webView.loadUrl(initialUrl)
     }
 
-    fun loadUrl(url: String) = webView.loadUrl(url)
+    fun loadUrl(url: String) {
+        val target = try { Uri.parse(url) } catch (_: Exception) { null }
+        val scheme = target?.scheme?.lowercase()
+        if (target != null &&
+            (scheme == "https" || scheme == "http") &&
+            !target.host.isNullOrBlank() &&
+            target.userInfo.isEmpty()) {
+            webView.loadUrl(target.toString())
+        }
+    }
     fun goBack() { if (webView.canGoBack()) webView.goBack() }
     fun goForward() { if (webView.canGoForward()) webView.goForward() }
     fun reload() = webView.reload()
