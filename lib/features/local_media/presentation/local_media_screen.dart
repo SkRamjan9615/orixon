@@ -654,6 +654,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 }
                               },
                               onLongPress: () => _toggleVideoSelection(video),
+                              onDoubleTap: () => _showVideoOptionsSheet(filtered, index),
                             );
                           },
                         );
@@ -759,6 +760,7 @@ class _MediaHubCard extends StatefulWidget {
     required this.thumbnailFuture,
     required this.onTap,
     this.onLongPress,
+    this.onDoubleTap,
     this.isSelected = false,
     this.resumeLabel,
   });
@@ -768,6 +770,7 @@ class _MediaHubCard extends StatefulWidget {
   final Future<Uint8List?> thumbnailFuture;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onDoubleTap;
   final bool isSelected;
   final String? resumeLabel;
 
@@ -797,6 +800,7 @@ class _MediaHubCardState extends State<_MediaHubCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
+        onDoubleTap: widget.onDoubleTap,
         child: AnimatedScale(
           scale: active ? 1.03 : 1.0,
           duration: const Duration(milliseconds: 180),
