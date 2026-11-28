@@ -19,7 +19,7 @@
 
 **ORIXON** is an open-source multimedia app and Smart TV-style launcher built with Flutter and native Android Kotlin. Android phone and Android TV are the primary targets. Windows and macOS project scaffolds exist, but release builds are not currently verified by CI.
 
-1. **Smart TV OS Launcher & Reactive Theme Engine:** 10-foot D-Pad Leanback interface and mobile touchscreen mode with live reactive wallpapers (`Orixon Default`, `Custom Gallery Photo`, `Cosmic Nebula`, `Cyberpunk Grid`, `Aurora Borealis`, `Deep Ocean`, `Minimal OLED Pitch`), 1-minute idle Ambient Clock Screensaver, and hardware gyroscope 2-way/4-way orientation.
+1. **Smart TV Launcher & Reactive Theme Engine:** 10-foot D-Pad Leanback interface and mobile touchscreen mode with live reactive wallpapers (`Orixon Default`, `Custom Gallery Photo`, `Cosmic Nebula`, `Cyberpunk Grid`, `Aurora Borealis`, `Deep Ocean`, `Minimal OLED Pitch`), 1-minute idle Ambient Clock Screensaver, and hardware gyroscope 2-way/4-way orientation.
 2. **Live IPTV & M3U Channel Studio:** High-stability stream engine with a **128 MB RAM cache**, `#KODIPROP` ClearKey DRM decryption, `#EXTVLCOPT` / `#EXTHTTP` header parsing, 9-profile User-Agent auto-rotation, and category-wise `.m3u` playlist exporter.
 3. **Local Media Player:** MediaKit/libmpv-based local video playback with hardware decoding where supported, playback controls, and Android Picture-in-Picture. HDR display filters and gyro/3D viewing controls are experimental UI features; they do not guarantee a device-level HDR10 pipeline or full spherical 360° projection.
 4. **File Hub:** Browse and manage local storage, create/extract ZIP archives, share through Android's system Sharesheet, use the token-protected local Wi-Fi Web Portal (`:8888`), or explicitly upload/download through the third-party Filebin relay. The FTP server is disabled pending secure authentication and path isolation.
@@ -72,7 +72,7 @@
 
 | Layer | Technology Stack |
 | :--- | :--- |
-| **UI & Cross-Platform Framework** | Flutter 3 / Dart 3 (`Material 3` + Custom Glassmorphism OS Shell) |
+| **UI & Cross-Platform Framework** | Flutter 3 / Dart 3 (`Material 3` + Custom Glassmorphism Shell) |
 | **State & Local Persistence** | Riverpod (`flutter_riverpod`) + Drift SQLite (`drift` / `sqlite3_flutter_libs`) |
 | **Media & IPTV Playback Core** | `media_kit` (`libmpv` hardware-accelerated video/audio pipeline) |
 | **Native Android Integration** | Kotlin `MainActivity` (`SensorManager` Gyroscope, `OrientationEventListener`, `PictureInPictureParams`, `MediaStore`, `WebView`, `WifiLock`) |
