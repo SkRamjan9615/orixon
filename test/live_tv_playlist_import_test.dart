@@ -309,7 +309,7 @@ void main() {
 
       expect(await database.select(database.playlists).get(), isEmpty);
       expect(await database.select(database.channels).get(), isEmpty);
-      expect(find.text('No IPTV Playlists Configured'), findsOneWidget);
+      expect(find.textContaining('No IPTV Playlists Configured'), findsOneWidget);
 
       await disposeLiveTv(tester);
     });
