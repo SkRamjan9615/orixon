@@ -1830,6 +1830,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                 ),
                 child: _RealTimeUniversalSearchBody(
                   database: db,
+                  tvEnabled: _moduleIsEnabled('TV module'),
+                  mediaEnabled: _moduleIsEnabled('Media Hub module'),
+                  filesEnabled: _moduleIsEnabled('File Hub module'),
+                  webxEnabled: _moduleIsEnabled('WebX module'),
                   onClose: () => setState(() => _showSearchModal = false),
                   onPlayChannel: (ch, allCh) {
                     setState(() => _showSearchModal = false);
@@ -2382,6 +2386,10 @@ class _DirectSearchTvPlayerPageState extends State<_DirectSearchTvPlayerPage> {
 class _RealTimeUniversalSearchBody extends StatefulWidget {
   const _RealTimeUniversalSearchBody({
     required this.database,
+    required this.tvEnabled,
+    required this.mediaEnabled,
+    required this.filesEnabled,
+    required this.webxEnabled,
     required this.onClose,
     required this.onPlayChannel,
     required this.onPlayVideo,
@@ -2391,6 +2399,10 @@ class _RealTimeUniversalSearchBody extends StatefulWidget {
   });
 
   final AppDatabase database;
+  final bool tvEnabled;
+  final bool mediaEnabled;
+  final bool filesEnabled;
+  final bool webxEnabled;
   final VoidCallback onClose;
   final void Function(Channel, List<Channel>) onPlayChannel;
   final void Function(MediaFile, List<MediaFile>) onPlayVideo;
@@ -2535,11 +2547,12 @@ class _RealTimeUniversalSearchBodyState
         .trim();
     if (clean.isEmpty) return;
 
+    // Disabled modules are excluded from direct search actions.
     // 1. Exact channel number match (e.g. "1" or "channel 1")
     final numVal = int.tryParse(clean);
     if (numVal != null) {
       for (final c in _channels) {
-        if (c.channelNumber == numVal) {
+        if (widget.tvEnabled && c.channelNumber == numVal) {
           widget.onPlayChannel(c, _channels);
           return;
         }
@@ -2547,7 +2560,7 @@ class _RealTimeUniversalSearchBodyState
     }
 
     // 2. Exact channel name match
-    for (final c in _channels) {
+    if (widget.tvEnabled) for (final c in _channels) {
       if (c.name.toLowerCase().trim() == clean) {
         widget.onPlayChannel(c, _channels);
         return;
@@ -2555,14 +2568,18 @@ class _RealTimeUniversalSearchBodyState
     }
 
     // 3. Single unambiguous channel match
-    final chMatches = _channels.where((c) => c.name.toLowerCase().contains(clean)).toList();
+    final chMatches = widget.tvEnabled
+        ? _channels.where((c) => c.name.toLowerCase().contains(clean)).toList()
+        : <Channel>[];
     if (chMatches.length == 1) {
       widget.onPlayChannel(chMatches.first, _channels);
       return;
     }
 
     // 4. Exact or single video match
-    final vidMatches = _videos.where((v) => v.fileName.toLowerCase().contains(clean)).toList();
+    final vidMatches = widget.mediaEnabled
+        ? _videos.where((v) => v.fileName.toLowerCase().contains(clean)).toList()
+        : <MediaFile>[];
     if (vidMatches.length == 1) {
       widget.onPlayVideo(vidMatches.first, _videos);
       return;
@@ -2584,7 +2601,7 @@ class _RealTimeUniversalSearchBodyState
 
     // ONLY compute suggestions when the user has typed or spoken something (hasQuery == true)!
     final List<Channel> matchedChannels;
-    if (hasQuery && (_filter == 'All' || _filter == 'TV')) {
+    if (widget.tvEnabled && hasQuery && (_filter == 'All' || _filter == 'TV')) {
       final list = _channels
           .where((c) =>
               c.channelNumber.toString() == q ||
@@ -2605,7 +2622,7 @@ class _RealTimeUniversalSearchBodyState
       matchedChannels = const <Channel>[];
     }
 
-    final matchedVideos = (hasQuery && (_filter == 'All' || _filter == 'Media Hub'))
+    final matchedVideos = (widget.mediaEnabled && hasQuery && (_filter == 'All' || _filter == 'Media Hub'))
         ? _videos
             .where((v) =>
                 v.fileName.toLowerCase().contains(q) ||
@@ -2614,7 +2631,7 @@ class _RealTimeUniversalSearchBodyState
             .toList()
         : const <MediaFile>[];
 
-    final matchedFiles = (hasQuery && (_filter == 'All' || _filter == 'File Hub'))
+    final matchedFiles = (widget.filesEnabled && hasQuery && (_filter == 'All' || _filter == 'File Hub'))
         ? _files
             .where((f) {
               final name = f.path.split('/').last.toLowerCase();
@@ -2658,7 +2675,7 @@ class _RealTimeUniversalSearchBodyState
                         (matchedChannels.first.channelNumber.toString() == q ||
                             matchedChannels.first.name.toLowerCase() == q)) {
                       widget.onPlayChannel(matchedChannels.first, _channels);
-                    } else if (_filter == 'WebX' && v.trim().isNotEmpty) {
+                    } else if (widget.webxEnabled && _filter == 'WebX' && v.trim().isNotEmpty) {
                       widget.onOpenWebx(v);
                     } else {
                       _tryAutoExecuteExactMatch(v);
@@ -2719,7 +2736,14 @@ class _RealTimeUniversalSearchBodyState
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
-              for (final fName in const ['All', 'TV', 'Media Hub', 'File Hub', 'WebX', 'Settings'])
+              for (final fName in [
+                'All',
+                if (widget.tvEnabled) 'TV',
+                if (widget.mediaEnabled) 'Media Hub',
+                if (widget.filesEnabled) 'File Hub',
+                if (widget.webxEnabled) 'WebX',
+                'Settings',
+              ])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
