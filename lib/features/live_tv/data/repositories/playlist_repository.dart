@@ -248,7 +248,6 @@ class PlaylistRepository {
         } else {
           final chNum = _allocateSafeChannelNumber(
             category: category,
-            othersCategory: othersCategory,
             usedNumbers: usedNumbers,
           );
           usedNumbers.add(chNum);
