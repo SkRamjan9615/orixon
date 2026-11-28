@@ -68,15 +68,19 @@ class PlaylistRepository {
     if (normalizedSource.isEmpty) {
       throw const PlaylistManagementException('Playlist URL or file path cannot be empty.');
     }
+    if (autoRefreshHours < 0) {
+      throw const PlaylistManagementException('Refresh interval cannot be negative.');
+    }
 
     return database.transaction(() async {
-      // Prevent duplicate playlists: if source URL/path already exists, reuse it!
       final duplicate = await (database.select(database.playlists)
             ..where((table) => table.sourceUrlOrPath.equals(normalizedSource)))
           .getSingleOrNull();
 
       if (duplicate != null) {
-        return duplicate;
+        throw const PlaylistManagementException(
+          'A playlist with this source already exists.',
+        );
       }
 
       final id = await database.into(database.playlists).insert(
@@ -88,7 +92,7 @@ class PlaylistRepository {
                     ? null
                     : normalizedEpgUrl,
               ),
-              autoRefreshHours: Value(autoRefreshHours < 0 ? 0 : autoRefreshHours),
+              autoRefreshHours: Value(autoRefreshHours),
             ),
           );
 
@@ -117,7 +121,10 @@ class PlaylistRepository {
     required Set<int> usedNumbers,
     int? currentNumber,
   }) {
-    if (currentNumber != null && !usedNumbers.contains(currentNumber)) {
+    if (currentNumber != null &&
+        currentNumber >= category.rangeStart &&
+        currentNumber <= category.rangeEnd &&
+        !usedNumbers.contains(currentNumber)) {
       return currentNumber;
     }
     try {
@@ -178,31 +185,18 @@ class PlaylistRepository {
             ..where((table) => table.playlistId.equals(playlistId)))
           .get();
 
-      // Match existing channels in this playlist by exact name or URL so dynamic links update cleanly
-      final existingByName = <String, Channel>{};
-      final existingByUrl = <String, Channel>{};
-      for (final ch in existing) {
-        existingByName.putIfAbsent(ch.name.trim().toLowerCase(), () => ch);
-        existingByUrl.putIfAbsent(_cleanBaseUrl(ch.primaryUrl), () => ch);
-      }
-
-      final matchedExistingIds = <int>{};
-      final incomingToExistingId = <int, int>{};
-
-      for (var i = 0; i < incoming.length; i++) {
-        final src = incoming[i];
-        final byUrl = existingByUrl[_cleanBaseUrl(src.streamUrl)];
-        if (byUrl != null && !matchedExistingIds.contains(byUrl.id)) {
-          incomingToExistingId[i] = byUrl.id;
-          matchedExistingIds.add(byUrl.id);
-          continue;
-        }
-        final byName = existingByName[src.name.trim().toLowerCase()];
-        if (byName != null && !matchedExistingIds.contains(byName.id)) {
-          incomingToExistingId[i] = byName.id;
-          matchedExistingIds.add(byName.id);
-        }
-      }
+      final matches = matcher.match(
+        incoming: incoming,
+        existing: existing
+            .map((channel) => ExistingPlaylistChannel(
+                  id: channel.id,
+                  tvgId: channel.epgChannelId,
+                  streamUrl: channel.primaryUrl,
+                ))
+            .toList(),
+      );
+      final matchedExistingIds = matches.values.toSet();
+      final incomingToExistingId = matches;
 
       final staleIds = existing
           .where((ch) => !matchedExistingIds.contains(ch.id))
