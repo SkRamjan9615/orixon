@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../os_shell/presentation/widgets/playlist_management_panel.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 
 class _Setting {
   const _Setting(
@@ -28,9 +29,10 @@ class _Setting {
 }
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.database, this.initialCategory});
+  const SettingsScreen({super.key, required this.database, this.initialCategory, this.onBack});
   final AppDatabase database;
   final String? initialCategory;
+  final VoidCallback? onBack;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -1418,6 +1420,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 14, 14, 10),
             child: Row(
               children: [
+                OrixonLogoBackButton(
+                  onPressed: widget.onBack ??
+                      () => Navigator.of(context).maybePop(),
+                  size: 28,
+                ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
@@ -1501,11 +1509,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildMobileCategoryRow() {
-    return ListView.builder(
+    return ListView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      itemCount: _categories.length,
-      itemBuilder: (context, index) {
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: OrixonLogoBackButton(
+            onPressed: widget.onBack ??
+                () => Navigator.of(context).maybePop(),
+            size: 28,
+          ),
+        ),
+        ...List.generate(_categories.length, (index) {
         final cat = _categories[index];
         final selected = _selected == index;
         return Padding(
@@ -1525,7 +1541,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onSelected: (_) => setState(() => _selected = index),
           ),
         );
-      },
+        }),
+      ],
     );
   }
 
