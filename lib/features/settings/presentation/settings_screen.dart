@@ -286,6 +286,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _key(String section, String title) => '$section::$title';
 
   Future<void> _save(String section, _Setting setting, String value) async {
+    if (section == 'System & Advanced' &&
+        setting.title.endsWith(' module') &&
+        value == 'false') {
+      const moduleKeys = [
+        'TV module',
+        'Media Hub module',
+        'File Hub module',
+        'Share Hub module',
+        'WebX module',
+      ];
+      final anotherModuleRemainsEnabled = moduleKeys.any(
+        (module) =>
+            module != setting.title &&
+            _values[_key('System & Advanced', module)] != 'false',
+      );
+      if (!anotherModuleRemainsEnabled) {
+        _showToast('At least one module must remain enabled.');
+        return;
+      }
+    }
     final key = _key(section, setting.title);
     setState(() => _values[key] = value);
     try {
@@ -322,7 +342,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _boolValue(String section, _Setting item) {
     final raw = _values[_key(section, item.title)];
     if (raw == null) {
-      return item.title == 'Android TV interface' ||
+      return item.title == 'Double-Back to Exit' ||
           item.title == 'Video thumbnails' ||
           item.title == 'Show seen video marker' ||
           item.title == 'Auto load subtitles' ||
