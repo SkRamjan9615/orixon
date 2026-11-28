@@ -29,5 +29,19 @@ jobs:
         run: flutter analyze --no-pub lib/features/file_hub/presentation/file_hub_screen.dart lib/features/file_hub/presentation/file_hub_services.dart
       - name: Run tests
         run: flutter test --no-pub
+
+  android-debug-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
       - name: Build Android debug APK
         run: flutter build apk --debug --no-pub
