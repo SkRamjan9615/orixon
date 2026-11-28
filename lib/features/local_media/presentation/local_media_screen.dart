@@ -51,7 +51,12 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
       setState(_selectedVideoIds.clear);
       return;
     }
-    widget.onBack?.call();
+    final onBack = widget.onBack;
+    if (onBack != null) {
+      onBack();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   void _showScanMessage(String message, {bool isError = false}) {
