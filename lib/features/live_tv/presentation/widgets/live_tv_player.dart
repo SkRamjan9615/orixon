@@ -311,7 +311,7 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
 
   Widget _buildAnimatedChannelLogoWaitingOverlay(bool canRetry) {
     final ch = widget.channel;
-    final logoUrl = ch?.logoUrl?.trim() ?? '';
+    final logoUrl = ch?.logoUrl.trim() ?? '';
     final chNum = ch?.channelNumber ?? 0;
 
     return Container(
