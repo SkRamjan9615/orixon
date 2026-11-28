@@ -249,7 +249,11 @@ class PureDartZipEngine {
     final centralDirectorySize = data.getUint32(eocdPos + 12, Endian.little);
     final centralDirectoryOffset = data.getUint32(eocdPos + 16, Endian.little);
     final archiveCommentLength = data.getUint16(eocdPos + 20, Endian.little);
-    if (diskNumber != 0 ||
+    if (entriesOnDisk == 0xffff ||
+        totalEntries == 0xffff ||
+        centralDirectorySize == 0xffffffff ||
+        centralDirectoryOffset == 0xffffffff ||
+        diskNumber != 0 ||
         centralDirectoryDisk != 0 ||
         entriesOnDisk != totalEntries ||
         eocdPos + 22 + archiveCommentLength != bytes.length ||
@@ -264,6 +268,8 @@ class PureDartZipEngine {
     final rawInflate = ZLibDecoder(raw: true);
     int extracted = 0;
     var totalUncompressedBytes = 0;
+    final seenLocalOffsets = <int>{};
+    final seenDestinations = <String>{};
 
     for (var idx = 0; idx < totalEntries; idx++) {
       if (cdPos < 0 || cdPos + 46 > bytes.length ||
@@ -281,7 +287,15 @@ class PureDartZipEngine {
       final commentLen = data.getUint16(cdPos + 32, Endian.little);
       final externalAttributes = data.getUint32(cdPos + 38, Endian.little);
       final localHeaderOffset = data.getUint32(cdPos + 42, Endian.little);
+      final diskStart = data.getUint16(cdPos + 34, Endian.little);
       final entryEnd = cdPos + 46 + nameLen + extraLen + commentLen;
+      if (compSize == 0xffffffff ||
+          uncompressedSize == 0xffffffff ||
+          localHeaderOffset == 0xffffffff ||
+          diskStart != 0 ||
+          (centralFlags & 0x2041) != 0) {
+        throw const FormatException('ZIP64, encrypted, or split entries are not supported.');
+      }
       if (entryEnd > cdEnd) {
         throw const FormatException('Truncated ZIP central directory.');
       }
@@ -304,6 +318,9 @@ class PureDartZipEngine {
       }
 
       final destination = _validatedZipPath(rootPath, entryName);
+      if (!seenDestinations.add(destination)) {
+        throw const FormatException('ZIP contains duplicate destination paths.');
+      }
       if (entryName.endsWith('/')) {
         final dir = Directory(destination);
         dir.createSync(recursive: true);
@@ -320,7 +337,9 @@ class PureDartZipEngine {
           (compSize > 0 && uncompressedSize > compSize * 200)) {
         throw const FormatException('ZIP entry exceeds extraction safety limits.');
       }
-      if (localHeaderOffset + 30 > bytes.length ||
+      if (!seenLocalOffsets.add(localHeaderOffset) ||
+          localHeaderOffset + 30 > centralDirectoryOffset ||
+          localHeaderOffset + 30 > bytes.length ||
           data.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
         throw const FormatException('Invalid ZIP local file header.');
       }
@@ -332,15 +351,21 @@ class PureDartZipEngine {
       final localNameEnd = localNameStart + lfhNameLen;
       if (localFlags != centralFlags ||
           localMethod != method ||
+          lfhNameLen != centralName.length ||
+          localNameEnd > centralDirectoryOffset ||
           localNameEnd > bytes.length ||
           !bytes.sublist(localNameStart, localNameEnd).asMap().entries.every(
             (entry) => entry.value == centralName[entry.key],
           )) {
         throw const FormatException('ZIP local and central headers do not match.');
       }
-      final dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
+      final dataStart = localNameEnd + lfhExtraLen;
       final dataEnd = dataStart + compSize;
-      if (dataStart < 0 || dataEnd > bytes.length || dataEnd < dataStart) {
+      if (dataStart < localNameEnd ||
+          dataStart > centralDirectoryOffset ||
+          dataEnd > centralDirectoryOffset ||
+          dataEnd > bytes.length ||
+          dataEnd < dataStart) {
         throw const FormatException('Invalid ZIP entry data range.');
       }
       final slice = bytes.sublist(dataStart, dataEnd);
@@ -378,9 +403,9 @@ class PureDartZipEngine {
       }
       totalUncompressedBytes += outBytes.length;
       final outFile = File(destination);
-      if (FileSystemEntity.typeSync(destination, followLinks: false) ==
-          FileSystemEntityType.link) {
-        throw const FormatException('ZIP extraction will not overwrite symbolic links.');
+      if (FileSystemEntity.typeSync(destination, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw const FormatException('ZIP extraction will not overwrite existing files or links.');
       }
       outFile.parent.createSync(recursive: true);
       final resolvedParent = await outFile.parent.resolveSymbolicLinks();
