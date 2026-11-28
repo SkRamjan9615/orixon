@@ -44,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - name: Use Android SDK AAPT2 in CI
-        run: sed -i '/^android\\.aapt2FromMavenOverride=/d' android/gradle.properties
+        run: sed -i '/aapt2FromMavenOverride=/d' android/gradle.properties
       - name: Build Android debug APK
         run: flutter build apk --debug --no-pub
       - name: Upload Android debug APK
