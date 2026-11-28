@@ -1047,8 +1047,9 @@ class OrixonWebxPlatformView(
                 mainHandler.post { WebxViewHolder.channel?.invokeMethod("onPageFinished", mapOf("url" to (url ?: ""), "title" to (view?.title ?: ""))) }
             }
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val reqUrl = request?.url?.toString()?.lowercase() ?: return null
-                if (adBlockEnabled && adDomains.any { reqUrl.contains(it) }) {
+                val host = request?.url?.host?.lowercase() ?: return null
+                val isAdHost = adDomains.any { host == it || host.endsWith(".$it") }
+                if (adBlockEnabled && isAdHost) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return super.shouldInterceptRequest(view, request)
