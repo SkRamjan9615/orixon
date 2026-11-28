@@ -642,7 +642,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'All-in-One': {'TV module', 'Media Hub module', 'File Hub module', 'Share Hub module', 'WebX module'},
       'TV': {'TV module'},
       'Media Hub': {'Media Hub module'},
-      'File Hub': {'File Hub module', 'Share Hub module'},
+      'File Hub': {'File Hub module'},
       'WebX': {'WebX module'},
     };
     final enabled = presets[preset];
