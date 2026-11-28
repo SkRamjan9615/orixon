@@ -959,7 +959,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         .when(
           data: (count) => '$count Channels',
           loading: () => 'Loading channels...',
-          error: (_, __) => 'Channels',
+          error: (_, _) => 'Channels',
         );
     final items = [
       ('TV', Icons.live_tv_rounded, OsTokens.cyan, 'TV • $channelLabel Ready'),
