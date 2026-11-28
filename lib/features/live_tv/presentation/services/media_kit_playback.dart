@@ -196,7 +196,6 @@ class MediaKitPlayback implements LiveTvPlayback {
       'audio-channels': 'auto-safe',
       'audio-spdif': 'ac3,eac3,dts,dts-hd,truehd',
       'network-timeout': '15',
-      'tls-verify': 'no',
       'http-header-fields': 'Connection: keep-alive',
       'demuxer-lavf-o':
           'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3',
@@ -245,18 +244,37 @@ class MediaKitPlayback implements LiveTvPlayback {
 
     // If license_key is an HTTP/HTTPS URL returning ClearKey JSON, fetch it!
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      final uri = Uri.tryParse(trimmed);
+      if (uri == null ||
+          (uri.scheme != 'http' && uri.scheme != 'https') ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty) {
+        return null;
+      }
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 4)
-        ..badCertificateCallback = (_, _, _) => true;
+        ..connectionTimeout = const Duration(seconds: 4);
       try {
-        final req = await client.getUrl(Uri.parse(trimmed));
+        final req = await client.getUrl(uri);
+        req.followRedirects = false;
         req.headers.set('User-Agent', ua);
         final resp = await req.close().timeout(const Duration(seconds: 4));
-        if (resp.statusCode >= 200 && resp.statusCode < 300) {
-          final body = await resp.transform(utf8.decoder).join();
-          trimmed = body.trim();
+        if (resp.statusCode < 200 || resp.statusCode >= 300 ||
+            resp.contentLength > 1024 * 1024) {
+          await resp.drain<void>();
+          return null;
         }
+        final builder = BytesBuilder(copy: false);
+        var received = 0;
+        await for (final chunk in resp.timeout(const Duration(seconds: 4))) {
+          received += chunk.length;
+          if (received > 1024 * 1024) {
+            throw const FormatException('ClearKey response exceeds 1 MB.');
+          }
+          builder.add(chunk);
+        }
+        trimmed = utf8.decode(builder.takeBytes(), allowMalformed: false).trim();
       } catch (_) {
+        return null;
       } finally {
         client.close(force: true);
       }
