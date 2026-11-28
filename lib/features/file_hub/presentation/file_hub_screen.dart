@@ -894,30 +894,41 @@ class _FileHubScreenState extends State<FileHubScreen> {
               await req.response.close();
               return;
             }
-            if (FileSystemEntity.typeSync(destination, followLinks: false) ==
-                FileSystemEntityType.link) {
-              req.response.statusCode = HttpStatus.forbidden;
+            if (req.contentLength > maxUploadBytes) {
+              req.response.statusCode = HttpStatus.payloadTooLarge;
               await req.response.close();
               return;
             }
-            final sink = File(destination).openWrite();
+            if (FileSystemEntity.typeSync(destination, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+              req.response.statusCode = HttpStatus.conflict;
+              await req.response.close();
+              return;
+            }
+            final uploadFile = File(destination);
+            IOSink? sink;
+            var uploadCompleted = false;
             var received = 0;
             try {
+              await uploadFile.create(exclusive: true);
+              sink = uploadFile.openWrite(mode: FileMode.writeOnly);
               await for (final chunk in req) {
                 received += chunk.length;
                 if (received > maxUploadBytes) {
-                  await sink.close();
-                  await File(destination).delete().catchError((_) => File(destination));
-                  req.response.statusCode = 413;
-                  await req.response.close();
+                  req.response.statusCode = HttpStatus.payloadTooLarge;
                   return;
                 }
                 sink.add(chunk);
               }
+              await sink.flush();
               await sink.close();
-            } catch (_) {
-              await sink.close();
-              rethrow;
+              sink = null;
+              uploadCompleted = true;
+            } finally {
+              try { await sink?.close(); } catch (_) {}
+              if (!uploadCompleted) {
+                try { await uploadFile.delete(); } catch (_) {}
+              }
             }
             unawaited(_loadEntries());
             req.response.statusCode = HttpStatus.created;
