@@ -12,13 +12,15 @@ import '../../../core/database/app_database.dart';
 import '../../live_tv/data/repositories/playlist_repository.dart';
 import '../../local_media/presentation/local_media_player_screen.dart';
 import 'file_hub_services.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 
 class FileHubScreen extends StatefulWidget {
-  const FileHubScreen({super.key, this.database, this.initialShareFilePath, this.initialDirectoryPath, this.pickFileMode = false});
+  const FileHubScreen({super.key, this.database, this.initialShareFilePath, this.initialDirectoryPath, this.pickFileMode = false, this.onBack});
   final AppDatabase? database;
   final String? initialShareFilePath;
   final String? initialDirectoryPath;
   final bool pickFileMode;
+  final VoidCallback? onBack;
 
   @override
   State<FileHubScreen> createState() => _FileHubScreenState();
@@ -1116,10 +1118,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
         children: [
           Row(
             children: [
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: CustomPaint(painter: _OrixonBrandLogoPainter()),
+              OrixonLogoBackButton(
+                onPressed: widget.onBack ??
+                    () => Navigator.of(context).maybePop(),
+                size: 26,
               ),
               const SizedBox(width: 10),
               const Text(
