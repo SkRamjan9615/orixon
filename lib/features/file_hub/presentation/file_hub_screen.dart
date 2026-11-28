@@ -32,7 +32,7 @@ enum _FileSection {
   images('Pictures & Art', 'Photos, wallpapers & covers', Icons.image_outlined, Color(0xFFEC4899)),
   apks('Apps (APK)', 'Android packages & installers', Icons.android_rounded, Color(0xFF10B981)),
   archives('ZIP & Playlists', 'Extract .ZIP or import .M3U8', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
-  shareHub('Universal Share Hub', 'Nearby, Orixon Beam, Wi-Fi & FTP', Icons.hub_rounded, Color(0xFF26E7FF));
+  shareHub('Universal Share Hub', 'Cloud relay, Android sharing & Wi-Fi', Icons.hub_rounded, Color(0xFF26E7FF));
 
   const _FileSection(this.title, this.subtitle, this.icon, this.color);
   final String title;
@@ -1163,7 +1163,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           children: [
             _shareCard(
               icon: Icons.public_rounded,
-              title: 'Global Cloud Share (Send & Receive)',
+              title: 'Cloud Relay (Send & Receive)',
               subtitle: 'Pick or use selected file to create a direct browser download link across any network',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: const Color(0xFF38BDF8),
@@ -1173,16 +1173,16 @@ class _FileHubScreenState extends State<FileHubScreen> {
             _shareCard(
               icon: Icons.cloud_download_rounded,
               title: 'Receive File by Link',
-              subtitle: 'Paste any shared cloud link or direct URL to download directly into storage',
-              badge: 'RECEIVE ANYWHERE',
+              subtitle: 'Receive files from ORIXON Filebin links or secure share tokens',
+              badge: 'FILEBIN RELAY',
               color: const Color(0xFFA855F7),
               active: true,
               onTap: _receiveFileFromLinkDialog,
             ),
             _shareCard(
               icon: Icons.wifi_tethering_rounded,
-              title: 'Orixon Direct Beam (Send & Receive)',
-              subtitle: 'Instant wireless file transfer to phones, tablets or TVs',
+              title: 'Android Share Sheet',
+              subtitle: 'Share through Android-supported apps, Nearby Share or other available targets',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: _cyan,
               active: true,
@@ -1215,7 +1215,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
             ),
             _shareCard(
               icon: Icons.dns_rounded,
-              title: 'Wireless FTP (Send & Receive)',
+              title: 'Wireless FTP (Security Hold)',
               subtitle: _ftpRunning
                   ? 'FTP server active'
                   : 'Temporarily disabled pending secure login and path isolation',
