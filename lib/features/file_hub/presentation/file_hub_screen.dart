@@ -403,12 +403,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
         return;
       }
       if (ext == '.zip') {
-        final targetDir = Directory(p.join(p.dirname(entity.path), p.basenameWithoutExtension(entity.path)));
-        try {
-          final count = await PureDartZipEngine.extractZip(entity, targetDir);
-          _showSnack('Extracted $count files to ${targetDir.path}');
-          await _loadEntries();
-        } catch (e) { _showSnack('ZIP extract error: $e'); }
+        await _showZipExtractionOptions(entity);
         return;
       }
       if (ext == '.m3u' || ext == '.m3u8') {
@@ -418,6 +413,115 @@ class _FileHubScreenState extends State<FileHubScreen> {
       if (Platform.isAndroid) {
         await _sysChannel.invokeMethod('openFileExternal', {'path': entity.path, 'mimeType': ext == '.apk' ? 'application/vnd.android.package-archive' : '*/*'});
       }
+    }
+  }
+
+  Future<void> _showZipExtractionOptions(File zipFile) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Extract Archive',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded, color: _cyan),
+              title: const Text('Extract Here'),
+              subtitle: const Text('Use the current folder'),
+              onTap: () => Navigator.pop(context, 'here'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_rounded, color: _cyan),
+              title: const Text('Extract to New Folder'),
+              subtitle: const Text('Create a folder named after the archive'),
+              onTap: () => Navigator.pop(context, 'new'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_rounded, color: _cyan),
+              title: const Text('Choose Destination'),
+              subtitle: const Text('Select another destination folder'),
+              onTap: () => Navigator.pop(context, 'choose'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    Directory? target;
+    if (choice == 'here') {
+      target = Directory(p.dirname(zipFile.path));
+    } else if (choice == 'new') {
+      target = Directory(
+        p.join(p.dirname(zipFile.path), p.basenameWithoutExtension(zipFile.path)),
+      );
+    } else {
+      final path = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: 'Choose ZIP extraction destination',
+      );
+      if (path != null) target = Directory(path);
+    }
+    if (target == null || !mounted) return;
+    await _extractZipWithProgress(zipFile, target);
+  }
+
+  Future<void> _extractZipWithProgress(File zipFile, Directory target) async {
+    final progress = ValueNotifier<double>(0);
+    final dialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Extracting Archive'),
+        content: ValueListenableBuilder<double>(
+          valueListenable: progress,
+          builder: (_, value, __) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(value: value == 0 ? null : value),
+              const SizedBox(height: 10),
+              Text('${(value * 100).round()}%'),
+              const SizedBox(height: 6),
+              Text(
+                target.path,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    try {
+      final count = await PureDartZipEngine.extractZip(
+        zipFile,
+        target,
+        onProgress: (current, total) {
+          if (total > 0) progress.value = current / total;
+        },
+      );
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      await dialog;
+      if (mounted) {
+        _showSnack('Extracted $count files to ${target.path}');
+        await _loadEntries();
+      }
+    } catch (error) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      await dialog;
+      if (mounted) _showSnack('ZIP extract error: $error');
+    } finally {
+      progress.dispose();
     }
   }
 
