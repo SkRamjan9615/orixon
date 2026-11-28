@@ -1162,7 +1162,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 if (files.isEmpty) {
                   try {
                     final picked = await FilePicker.pickFiles();
-                    if (picked != null && picked.isNotEmpty) {
+                    if (picked.isNotEmpty) {
                       final paths = picked.map((e) => e.path).whereType<String>().toList();
                       if (paths.isNotEmpty) {
                         await _shareNative(paths);
