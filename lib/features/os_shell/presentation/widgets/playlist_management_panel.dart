@@ -360,7 +360,7 @@ class _PlaylistManagementPanelState
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: playlists.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, index) {
             final playlist = playlists[index];
             final isRemote = playlist.sourceUrlOrPath.startsWith('http://') ||
@@ -827,7 +827,7 @@ class _PlaylistManagementPanelState
                       )
                     : ListView.separated(
                         itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
                         itemBuilder: (_, idx) {
                           final ch = filtered[idx];
                           final checked =
@@ -884,7 +884,7 @@ class _PlaylistManagementPanelState
                                         ? Image.network(
                                             ch.logoUrl.trim(),
                                             fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) =>
+                                            errorBuilder: (_, _, _) =>
                                                 const Icon(
                                                   Icons.live_tv_rounded,
                                                   size: 18,
@@ -1074,7 +1074,7 @@ class _PlaylistManagementPanelState
 
                         return ListView.separated(
                           itemCount: list.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 6),
                           itemBuilder: (_, i) {
                             final ch = list[i];
@@ -1130,7 +1130,7 @@ class _PlaylistManagementPanelState
                                           ? Image.network(
                                               ch.logoUrl.trim(),
                                               fit: BoxFit.contain,
-                                              errorBuilder: (_, __, ___) =>
+                                              errorBuilder: (_, _, _) =>
                                                   const Icon(
                                                     Icons.live_tv_rounded,
                                                     size: 18,
