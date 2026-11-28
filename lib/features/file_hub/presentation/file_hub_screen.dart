@@ -853,10 +853,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
     }
   }
 
-  Future<void> _shareNative(List<String> paths, {bool preferNearby = false}) async {
+  Future<void> _shareNative(List<String> paths) async {
     if (paths.isEmpty) { _showSnack('Select files first to share via Orixon Share.'); return; }
     if (Platform.isAndroid) {
-      await _sysChannel.invokeMethod('shareFiles', {'paths': paths, 'preferNearby': preferNearby});
+      await _sysChannel.invokeMethod('shareFileExternal', {'paths': paths});
     }
   }
 
