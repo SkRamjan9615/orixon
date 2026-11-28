@@ -73,6 +73,9 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   String _searchEngine = 'DuckDuckGo';
   int _progress = 0;
   final bool _adBlock = true;
+  bool _desktopMode = false;
+  bool _forceDarkPage = false;
+  bool _readerMode = false;
 
   final List<_WebDownloadTask> _downloads = [];
   List<_WebShortcut> _shortcuts = [];
@@ -230,6 +233,51 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     });
     if (Platform.isAndroid) {
       _webxChannel.invokeMethod('loadUrl', {'url': url});
+    }
+  }
+
+  Future<void> _runWebAction(String action) async {
+    switch (action) {
+      case 'desktop':
+        _desktopMode = !_desktopMode;
+        if (Platform.isAndroid) {
+          await _webxChannel.invokeMethod(
+            'setDesktopMode',
+            {'desktop': _desktopMode},
+          );
+        }
+        if (mounted) setState(() {});
+        break;
+      case 'dark':
+        _forceDarkPage = !_forceDarkPage;
+        if (Platform.isAndroid) {
+          await _webxChannel.invokeMethod('evalJs', {
+            'script': _forceDarkPage
+                ? "document.documentElement.style.colorScheme='dark';document.documentElement.style.filter='invert(1) hue-rotate(180deg)';document.querySelectorAll('img,video,iframe').forEach(e=>e.style.filter='invert(1) hue-rotate(180deg)');"
+                : "document.documentElement.style.filter='';document.documentElement.style.colorScheme='';document.querySelectorAll('img,video,iframe').forEach(e=>e.style.filter='');",
+          });
+        }
+        if (mounted) setState(() {});
+        break;
+      case 'reader':
+        _readerMode = !_readerMode;
+        if (Platform.isAndroid) {
+          await _webxChannel.invokeMethod('evalJs', {
+            'script': _readerMode
+                ? "(()=>{let s=document.getElementById('orixon-reader-style');if(!s){s=document.createElement('style');s.id='orixon-reader-style';s.textContent='body{max-width:760px!important;margin:32px auto!important;padding:24px!important;font:18px/1.75 Georgia,serif!important;background:#f7f4ec!important;color:#222!important}img,video,iframe,nav,header,footer,aside,button{max-height:35vh}';document.head.appendChild(s);}})();"
+                : "document.getElementById('orixon-reader-style')?.remove();",
+          });
+        }
+        if (mounted) setState(() {});
+        break;
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: _currentUrl));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Page link copied')),
+          );
+        }
+        break;
     }
   }
 
@@ -961,6 +1009,27 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                       tooltip: 'Burn Everything',
                       onPressed: _burnEverything,
                       icon: const Icon(Icons.local_fire_department_rounded, size: 18, color: Colors.redAccent),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Page tools',
+                      color: _ddgBar,
+                      onSelected: _runWebAction,
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'desktop',
+                          child: Text(_desktopMode ? 'Mobile Site' : 'Desktop Site'),
+                        ),
+                        PopupMenuItem(
+                          value: 'dark',
+                          child: Text(_forceDarkPage ? 'Disable Force Dark' : 'Force Dark Page'),
+                        ),
+                        PopupMenuItem(
+                          value: 'reader',
+                          child: Text(_readerMode ? 'Exit Reader Mode' : 'Reader Mode'),
+                        ),
+                        const PopupMenuItem(value: 'copy', child: Text('Copy Link')),
+                      ],
+                      icon: const Icon(Icons.more_vert_rounded, size: 19, color: Colors.white70),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
