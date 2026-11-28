@@ -391,7 +391,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top Android TV OS Media Hub Header Bar
+                // Top Android TV Media Hub Header Bar
                 Wrap(
                   spacing: 12,
                   runSpacing: 10,
