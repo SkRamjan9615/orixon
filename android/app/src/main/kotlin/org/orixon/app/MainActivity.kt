@@ -1035,7 +1035,7 @@ class OrixonWebxPlatformView(
                 val scheme = target.scheme?.lowercase()
                 // The browser must never navigate to file:, content:, javascript:, or app-specific schemes.
                 return scheme != "https" && scheme != "http" ||
-                    target.host.isNullOrBlank() || target.userInfo.isNotEmpty()
+                    target.host.isNullOrBlank() || !target.userInfo.isNullOrEmpty()
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -1061,7 +1061,7 @@ class OrixonWebxPlatformView(
                 val downloadUrl = url ?: return@post
                 WebxViewHolder.channel?.invokeMethod("onDownloadStart", mapOf(
                     "url" to downloadUrl,
-                    "fileName" to URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType),
+                    "fileName" to URLUtil.guessFileName(downloadUrl, contentDisposition ?: "", mimeType ?: ""),
                     "userAgent" to (userAgent ?: ""),
                     "mimeType" to (mimeType ?: ""),
                     "contentLength" to contentLength
@@ -1078,7 +1078,7 @@ class OrixonWebxPlatformView(
         if (target != null &&
             (scheme == "https" || scheme == "http") &&
             !target.host.isNullOrBlank() &&
-            target.userInfo.isEmpty()) {
+            target.userInfo.isNullOrEmpty()) {
             webView.loadUrl(target.toString())
         }
     }
