@@ -720,21 +720,56 @@ class _FileHubScreenState extends State<FileHubScreen> {
     _showSnack('Receiving file...');
     try {
       final uri = Uri.parse(url);
-      final name = uri.pathSegments.isNotEmpty && uri.pathSegments.last.isNotEmpty
+      if (uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+        throw const FormatException('Only valid HTTPS share links are allowed.');
+      }
+      final rawName = uri.pathSegments.isNotEmpty && uri.pathSegments.last.isNotEmpty
           ? uri.pathSegments.last
           : 'orixon_received_${DateTime.now().millisecondsSinceEpoch}.bin';
+      final name = p.basename(rawName).replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_');
+      if (name.isEmpty || name == '.' || name == '..') {
+        throw const FormatException('Invalid file name in share link.');
+      }
       final saveDir = Directory(Platform.isAndroid ? '/storage/emulated/0/Download' : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads');
       if (!saveDir.existsSync()) saveDir.createSync(recursive: true);
       final savePath = p.join(saveDir.path, name);
-      final client = HttpClient()
-      final req = await client.getUrl(uri);
-      req.headers.set('User-Agent', 'Orixon/1.0');
-      req.headers.set('Cookie', 'verified=2024-05-24');
-      final resp = await req.close();
-      final out = File(savePath).openWrite();
-      await resp.pipe(out);
-      await out.close();
-      client.close();
+      final client = HttpClient()..maxRedirects = 0;
+      try {
+        final req = await client.getUrl(uri);
+        req.headers.set('User-Agent', 'Orixon/1.0');
+        final resp = await req.close();
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          await resp.drain<void>();
+          throw HttpException('Share server returned HTTP ${resp.statusCode}.');
+        }
+        const maxReceivedBytes = 100 * 1024 * 1024;
+        final declaredLength = resp.contentLength;
+        if (declaredLength > maxReceivedBytes) {
+          await resp.drain<void>();
+          throw const FormatException('Received file exceeds the 100 MB safety limit.');
+        }
+        final outFile = File(savePath);
+        final out = outFile.openWrite();
+        var received = 0;
+        try {
+          await for (final chunk in resp) {
+            received += chunk.length;
+            if (received > maxReceivedBytes) {
+              await out.close();
+              await outFile.delete().catchError((_) => outFile);
+              throw const FormatException('Received file exceeds the 100 MB safety limit.');
+            }
+            out.add(chunk);
+          }
+          await out.close();
+        } catch (_) {
+          await out.close();
+          await outFile.delete().catchError((_) => outFile);
+          rethrow;
+        }
+      } finally {
+        client.close(force: true);
+      }
       _showSnack('Received & saved to $savePath');
       _loadEntries();
     } catch (e) {
