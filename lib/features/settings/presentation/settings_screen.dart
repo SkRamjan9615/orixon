@@ -222,8 +222,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   int _selected = 0;
   bool _loading = true;
-  bool _hasNewUpdate = false;
-  String _remoteVersionTag = '';
   Map<String, String> _values = {};
 
   @override
@@ -342,8 +340,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     const currentVersion = '1.1.2';
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 10)
-        ..badCertificateCallback = (_, _, _) => true;
+        ..connectionTimeout = const Duration(seconds: 10);
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
@@ -356,10 +353,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final rawTag = (json['tag_name'] ?? '').toString().trim();
         final cleanLatest = rawTag.toLowerCase().replaceAll(RegExp(r'^v'), '').trim();
         if (cleanLatest.isNotEmpty && cleanLatest != currentVersion && mounted) {
-          setState(() {
-            _hasNewUpdate = true;
-            _remoteVersionTag = rawTag;
-          });
+          // A newer release is available; update status is surfaced by the
+          // explicit update action rather than hidden state.
         }
       } else {
         await resp.drain<void>();
@@ -373,8 +368,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showToast('Checking for updates...');
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 12)
-        ..badCertificateCallback = (_, _, _) => true;
+        ..connectionTimeout = const Duration(seconds: 12);
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
@@ -410,18 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           apkDownloadUrl == null ||
           apkDownloadUrl.isEmpty) {
         client.close();
-        if (mounted) {
-          setState(() => _hasNewUpdate = false);
-        }
         _showToast('No update available');
         return;
-      }
-
-      if (mounted) {
-        setState(() {
-          _hasNewUpdate = true;
-          _remoteVersionTag = rawTag;
-        });
       }
 
       int received = 0;
@@ -582,7 +566,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (picked == 'Custom Photo (Choose from Gallery)') {
         try {
           final res = await FilePicker.pickFiles(type: FileType.image);
-          final path = (res != null && res.isNotEmpty) ? res.first.path : null;
+          final path = res.isNotEmpty ? res.first.path : null;
           if (path != null && path.isNotEmpty) {
             await _save(section, item, 'Custom Photo::$path');
             _showToast('${item.title} updated from Gallery');
