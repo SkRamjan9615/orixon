@@ -525,60 +525,47 @@ class _FileHubScreenState extends State<FileHubScreen> {
       return;
     }
 
+    const maxCloudUploadBytes = 100 * 1024 * 1024;
     final file = File(filePath);
-    final rawName = p.basename(filePath).replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final code6 = (100000 + (DateTime.now().millisecondsSinceEpoch % 900000)).toString();
-    final binId = 'orx$code6';
+    final fileLength = await file.length();
+    if (fileLength <= 0 || fileLength > maxCloudUploadBytes) {
+      _showSnack('Cloud sharing supports files up to 100 MB.');
+      return;
+    }
 
-    _showSnack('Uploading $rawName...');
+    final rawName = p.basename(filePath)
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    // A six-digit timestamp is guessable. Use a 192-bit random share token.
+    final shareCode = _newShareToken();
+    final binId = 'orx$shareCode';
+    final targetUri = Uri.https('filebin.net', '/$binId/$rawName');
+
+    _showSnack('Uploading $rawName to Filebin...');
     String? shareUrl;
-
-    // Primary Unblocked Global Cloud Relay: filebin.net (works across Jio/Airtel/Wi-Fi/Worldwide)
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
     try {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30);
-      final targetUri = Uri.parse('https://filebin.net/$binId/$rawName');
       final req = await client.postUrl(targetUri);
       req.headers.set('User-Agent', 'Orixon/1.0');
       req.headers.set('cid', binId);
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/octet-stream');
-      req.contentLength = file.lengthSync();
+      req.contentLength = fileLength;
       await req.addStream(file.openRead());
-      final resp = await req.close();
+      final resp = await req.close().timeout(const Duration(minutes: 3));
       await resp.drain<void>();
-      client.close();
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        shareUrl = 'https://filebin.net/$binId/$rawName';
+        shareUrl = targetUri.toString();
+      } else {
+        throw HttpException('Cloud relay returned HTTP ${resp.statusCode}.');
       }
-    } catch (_) {}
-
-    // Fallback Relay 2: bashupload.com
-    if (shareUrl == null) {
-      try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 30);
-        final req = await client.putUrl(Uri.parse('https://bashupload.com/$rawName'));
-        req.contentLength = file.lengthSync();
-        await req.addStream(file.openRead());
-        final resp = await req.close();
-        final text = await utf8.decoder.bind(resp).join();
-        client.close();
-        final m = RegExp(r'https://bashupload\.com/\S+').firstMatch(text);
-        if (m != null) {
-          shareUrl = m.group(0);
-        }
-      } catch (_) {}
+    } catch (e) {
+      _showSnack('Cloud upload failed. Use Wi-Fi Share for local transfer. ($e)');
+      return;
+    } finally {
+      client.close(force: true);
     }
 
-    // Fallback Relay 3: Local Wi-Fi HTTP Direct Link (always works offline/LAN)
-    if (shareUrl == null) {
-      if (!_httpShareRunning) {
-        await _toggleHttpShare(true);
-      }
-      shareUrl = 'http://$_localIp:$_httpPort';
-    }
-
-    if (!mounted) return;
+    if (!mounted || shareUrl == null) return;
     await Clipboard.setData(ClipboardData(text: shareUrl));
     if (!mounted) return;
     await showDialog<void>(
@@ -616,17 +603,17 @@ class _FileHubScreenState extends State<FileHubScreen> {
               child: Column(
                 children: [
                   const Text(
-                    '6-DIGIT RECEIVE CODE (ORIXON TO ORIXON)',
+                    'SECURE RECEIVE CODE (KEEP PRIVATE)',
                     style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
                   SelectableText(
-                    '$code6|$rawName',
+                    '$shareCode|$rawName',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 1.5,
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ],
@@ -647,7 +634,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 border: Border.all(color: Colors.white24),
               ),
               child: SelectableText(
-                shareUrl!,
+                shareUrl,
                 style: const TextStyle(
                   color: Color(0xFF38BDF8),
                   fontWeight: FontWeight.w800,
