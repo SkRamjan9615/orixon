@@ -54,7 +54,7 @@ class PureDartZipEngine {
     final outputPath = p.normalize(outZip.absolute.path);
 
     void addFile(String archiveName, File file) {
-      final normalizedName = archiveName.replaceAll('\\\\', '/');
+      final normalizedName = archiveName.replaceAll('\\', '/');
       if (normalizedName.isEmpty ||
           normalizedName.startsWith('/') ||
           normalizedName.split('/').contains('..') ||
@@ -85,7 +85,7 @@ class PureDartZipEngine {
                   FileSystemEntityType.file &&
               p.normalize(entity.absolute.path) != outputPath) {
             addFile(
-              p.relative(entity.path, from: baseParent).replaceAll('\\\\', '/'),
+              p.relative(entity.path, from: baseParent).replaceAll('\\', '/'),
               entity,
             );
           }
