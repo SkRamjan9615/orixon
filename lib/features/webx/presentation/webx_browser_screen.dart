@@ -55,10 +55,10 @@ class _WebDownloadTask {
 
 class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   static const MethodChannel _webxChannel = MethodChannel('com.example.orixon/webx');
-  static const Color _ddgBg = Color(0xFF141414);
-  static const Color _ddgBar = Color(0xFF1C1C1C);
-  static const Color _ddgField = Color(0xFF282828);
-  static const Color _ddgOrange = Color(0xFFDE5833);
+  static const Color _ddgBg = Color(0xFF070B14);
+  static const Color _ddgBar = Color(0xFF0E1729);
+  static const Color _ddgField = Color(0xFF17243A);
+  static const Color _ddgOrange = Color(0xFF38BDF8);
 
   final TextEditingController _urlCtrl = TextEditingController();
   final TextEditingController _centerSearchCtrl = TextEditingController();
