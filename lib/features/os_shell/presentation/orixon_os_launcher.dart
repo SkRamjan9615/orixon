@@ -22,8 +22,8 @@ import '../../webx/presentation/webx_browser_screen.dart';
 
 class OsTokens {
   static const Color bgBase = Colors.transparent;
-  static const Color surface = Color(0xFF0C1526);
-  static const Color cyan = Color(0xFF26E7FF);
+  static const Color surface = Color(0xFF0E1729);
+  static const Color cyan = Color(0xFF38BDF8);
   static const Color purple = Color(0xFFD552FF);
   static const Color gold = Color(0xFFF59E0B);
   static const Color liveGreen = Color(0xFF10B981);
@@ -84,7 +84,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   Timer? _introTimer;
   mk.Player? _chimePlayer;
 
-  void _startNetflixStyleIntro() {
+  void _startOrixonIntro() {
     if (!widget.enablePlayback) {
       _showStartupIntro = false;
       return;
@@ -124,7 +124,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
           final attack = (t / 0.08).clamp(0.0, 1.0);
           final decay = math.exp(-t * 1.85);
           final env = attack * decay * 0.92; // Full rich 92% normalized wave
-          // Rich Netflix/Cinema harmonic chord (A2, E3, A3, C#4, E4, A4)
+          // Rich cinematic harmonic chord (A2, E3, A3, C#4, E4, A4)
           final wave = 0.28 * math.sin(2 * math.pi * 110.0 * t) +
               0.24 * math.sin(2 * math.pi * 220.0 * t) +
               0.20 * math.sin(2 * math.pi * 329.63 * t) +
@@ -167,10 +167,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     } catch (_) {}
   }
 
-  Widget _buildNetflixStyleStartupOverlay() {
+  Widget _buildOrixonStartupOverlay() {
     // 0.0 -> 0.45: Ribbon 'O' spins & scales in from 0.4 to 1.0
     // 0.45 -> 0.75: 'ORIXON' wordmark glows & expands letter-spacing
-    // 0.75 -> 1.0: Netflix-style zoom-through (scale 1.0 -> 9.0) & fade out!
+    // 0.75 -> 1.0: ORIXON-style zoom-through (scale 1.0 -> 9.0) & fade out!
     final p = _introProgress.clamp(0.0, 1.0);
     final isZoomPhase = p > 0.74;
     final zoomT = isZoomPhase ? ((p - 0.74) / 0.26).clamp(0.0, 1.0) : 0.0;
@@ -287,7 +287,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     super.initState();
     _refreshNetworkStatus();
     _loadWorkspaceSettings();
-    _startNetflixStyleIntro();
+    _startOrixonIntro();
     _syncTvInterfaceSetting();
     _networkTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _refreshNetworkStatus();
@@ -712,38 +712,40 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                         ),
                         child: Column(
                           children: [
-                            _buildTopBar(isWide, compactH),
-                            SizedBox(height: compactH ? 10 : 14),
+                            if (_subScreen == null) ...[
+                              _buildTopBar(isWide, compactH),
+                              SizedBox(height: compactH ? 10 : 14),
+                            ],
                             Expanded(
-                              child: isWide
-                                  ? Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        SizedBox(
-                                          width: railW,
-                                          child: _buildLeftDock(compactH),
+                              child: _subScreen != null
+                                  ? _buildRoutedScreen(_subScreen!)
+                                  : isWide
+                                      ? Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            SizedBox(
+                                              width: railW,
+                                              child: _buildLeftDock(compactH),
+                                            ),
+                                            SizedBox(width: hPad * 0.8),
+                                            Expanded(
+                                              child: _buildMainContent(
+                                                isWide: true,
+                                                compact: compactH,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : _buildMainContent(
+                                          isWide: false,
+                                          compact: false,
                                         ),
-                                        SizedBox(width: hPad * 0.8),
-                                        Expanded(
-                                          child: _subScreen != null
-                                              ? _buildRoutedScreen(_subScreen!)
-                                              : _buildMainContent(
-                                                  isWide: true,
-                                                  compact: compactH,
-                                                ),
-                                        ),
-                                      ],
-                                    )
-                                  : (_subScreen != null
-                                        ? _buildRoutedScreen(_subScreen!)
-                                        : _buildMainContent(
-                                            isWide: false,
-                                            compact: false,
-                                          )),
                             ),
-                            const SizedBox(height: 6),
-                            if (!isWide) _buildMobileBottomDock(),
+                            if (_subScreen == null && !isWide) ...[
+                              const SizedBox(height: 6),
+                              _buildMobileBottomDock(),
+                            ],
                           ],
                         ),
                       ),
@@ -758,8 +760,8 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                     // Full-screen Ambient Screensaver Mode
                     if (_screensaverActive) _buildAmbientScreensaver(),
 
-                    // Netflix-style 'O' Startup Intro Overlay
-                    if (_showStartupIntro) _buildNetflixStyleStartupOverlay(),
+                    // ORIXON 'O' Startup Intro Overlay
+                    if (_showStartupIntro) _buildOrixonStartupOverlay(),
                   ],
                 ),
               ),
@@ -776,24 +778,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   Widget _buildTopBar(bool isWide, bool compact) {
     return Row(
       children: [
-        if (_subScreen != null) ...[
-          _OsFocus(
-            onTap: _handleBack,
-            builder: (_, f) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: f ? OsTokens.cyan : Colors.white12,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CustomPaint(painter: _LogoPainter()),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
         SizedBox(
           width: isWide ? 32 : 26,
           height: isWide ? 32 : 26,
@@ -973,13 +957,13 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         'FILE HUB',
         Icons.folder_copy_rounded,
         Color(0xFF34D399),
-        'FILE HUB • Explorer, ZIP, Quick Share & FTP',
+        'FILE HUB • Explorer, ZIP & Universal Share',
       ),
       (
         'WEBX',
         Icons.public_rounded,
         Color(0xFFF59E0B),
-        'WEBX • Smart Browser & SuperX Video Downloader',
+        'WEBX • Smart Browser & Media Tools',
       ),
       (
         'Settings',
