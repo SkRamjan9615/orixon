@@ -390,14 +390,6 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            window.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        }
-    }
-
     private fun getVideoThumbnail(call: MethodCall, result: MethodChannel.Result) {
         val uriValue = call.argument<String>("uri")
         if (uriValue.isNullOrBlank()) {
