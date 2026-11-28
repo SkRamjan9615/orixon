@@ -26,6 +26,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   bool _isListView = false;
   int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Continue Watching
   String _sortMode = 'Recently Played';
+  final Set<int> _selectedVideoIds = {};
   final String _searchQuery = '';
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
 
@@ -35,6 +36,22 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scanVideos();
     });
+  }
+
+  void _toggleVideoSelection(MediaFile video) {
+    setState(() {
+      if (!_selectedVideoIds.add(video.id)) {
+        _selectedVideoIds.remove(video.id);
+      }
+    });
+  }
+
+  void _handleLogoBack() {
+    if (_selectedVideoIds.isNotEmpty) {
+      setState(_selectedVideoIds.clear);
+      return;
+    }
+    widget.onBack?.call();
   }
 
   void _showScanMessage(String message, {bool isError = false}) {
@@ -406,8 +423,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         OrixonLogoBackButton(
-                          onPressed: widget.onBack ??
-                              () => Navigator.of(context).maybePop(),
+                          onPressed: _handleLogoBack,
                           size: 32,
                         ),
                         const SizedBox(width: 14),
@@ -438,6 +454,21 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_selectedVideoIds.isNotEmpty) ...[
+                          Text(
+                            '${_selectedVideoIds.length} selected',
+                            style: const TextStyle(
+                              color: AppTheme.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Clear selection',
+                            onPressed: () => setState(_selectedVideoIds.clear),
+                            icon: const Icon(Icons.close_rounded, color: AppTheme.accent),
+                          ),
+                        ],
                         IconButton(
                           tooltip: _isListView ? 'Grid view' : 'List view',
                           onPressed: () =>
@@ -609,8 +640,15 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                               resumeLabel: video.lastPositionMs > 10000
                                   ? _formatPosition(video.lastPositionMs)
                                   : null,
-                              onTap: () => _openPlayer(filtered, index),
-                              onLongPress: () => _showVideoOptionsSheet(filtered, index),
+                              isSelected: _selectedVideoIds.contains(video.id),
+                              onTap: () {
+                                if (_selectedVideoIds.isNotEmpty) {
+                                  _toggleVideoSelection(video);
+                                } else {
+                                  _openPlayer(filtered, index);
+                                }
+                              },
+                              onLongPress: () => _toggleVideoSelection(video),
                             );
                           },
                         );
@@ -654,8 +692,15 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 resumeLabel: video.lastPositionMs > 10000
                                     ? _formatPosition(video.lastPositionMs)
                                     : null,
-                                onTap: () => _openPlayer(filtered, index),
-                              onLongPress: () => _showVideoOptionsSheet(filtered, index),
+                                isSelected: _selectedVideoIds.contains(video.id),
+                                onTap: () {
+                                  if (_selectedVideoIds.isNotEmpty) {
+                                    _toggleVideoSelection(video);
+                                  } else {
+                                    _openPlayer(filtered, index);
+                                  }
+                                },
+                                onLongPress: () => _toggleVideoSelection(video),
                               );
                             },
                           );
@@ -709,6 +754,7 @@ class _MediaHubCard extends StatefulWidget {
     required this.thumbnailFuture,
     required this.onTap,
     this.onLongPress,
+    this.isSelected = false,
     this.resumeLabel,
   });
 
@@ -717,6 +763,7 @@ class _MediaHubCard extends StatefulWidget {
   final Future<Uint8List?> thumbnailFuture;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final bool isSelected;
   final String? resumeLabel;
 
   @override
@@ -729,7 +776,7 @@ class _MediaHubCardState extends State<_MediaHubCard> {
 
   @override
   Widget build(BuildContext context) {
-    final active = _focused || _hovered;
+    final active = _focused || _hovered || widget.isSelected;
 
     return FocusableActionDetector(
       onShowFocusHighlight: (v) => setState(() => _focused = v),
