@@ -187,11 +187,25 @@ class PureDartZipEngine {
       throw const FormatException('Invalid ZIP archive.');
     }
 
+    final diskNumber = data.getUint16(eocdPos + 4, Endian.little);
+    final centralDirectoryDisk = data.getUint16(eocdPos + 6, Endian.little);
+    final entriesOnDisk = data.getUint16(eocdPos + 8, Endian.little);
     final totalEntries = data.getUint16(eocdPos + 10, Endian.little);
+    final centralDirectorySize = data.getUint32(eocdPos + 12, Endian.little);
+    final centralDirectoryOffset = data.getUint32(eocdPos + 16, Endian.little);
+    final archiveCommentLength = data.getUint16(eocdPos + 20, Endian.little);
+    if (diskNumber != 0 ||
+        centralDirectoryDisk != 0 ||
+        entriesOnDisk != totalEntries ||
+        eocdPos + 22 + archiveCommentLength != bytes.length ||
+        centralDirectoryOffset + centralDirectorySize != eocdPos) {
+      throw const FormatException('Multi-disk or inconsistent ZIP archives are not supported.');
+    }
     if (totalEntries > maxEntries) {
       throw const FormatException('ZIP archive contains too many entries.');
     }
-    var cdPos = data.getUint32(eocdPos + 16, Endian.little);
+    var cdPos = centralDirectoryOffset;
+    final cdEnd = centralDirectoryOffset + centralDirectorySize;
     final rawInflate = ZLibDecoder(raw: true);
     int extracted = 0;
     var totalUncompressedBytes = 0;
@@ -202,7 +216,9 @@ class PureDartZipEngine {
         throw const FormatException('Invalid ZIP central directory.');
       }
       final madeBy = data.getUint16(cdPos + 4, Endian.little);
+      final centralFlags = data.getUint16(cdPos + 8, Endian.little);
       final method = data.getUint16(cdPos + 10, Endian.little);
+      final expectedCrc = data.getUint32(cdPos + 16, Endian.little);
       final compSize = data.getUint32(cdPos + 20, Endian.little);
       final uncompressedSize = data.getUint32(cdPos + 24, Endian.little);
       final nameLen = data.getUint16(cdPos + 28, Endian.little);
@@ -211,7 +227,7 @@ class PureDartZipEngine {
       final externalAttributes = data.getUint32(cdPos + 38, Endian.little);
       final localHeaderOffset = data.getUint32(cdPos + 42, Endian.little);
       final entryEnd = cdPos + 46 + nameLen + extraLen + commentLen;
-      if (entryEnd > bytes.length) {
+      if (entryEnd > cdEnd) {
         throw const FormatException('Truncated ZIP central directory.');
       }
 
@@ -249,8 +265,24 @@ class PureDartZipEngine {
           data.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
         throw const FormatException('Invalid ZIP local file header.');
       }
+      final localFlags = data.getUint16(localHeaderOffset + 6, Endian.little);
+      final localMethod = data.getUint16(localHeaderOffset + 8, Endian.little);
       final lfhNameLen = data.getUint16(localHeaderOffset + 26, Endian.little);
       final lfhExtraLen = data.getUint16(localHeaderOffset + 28, Endian.little);
+      final localNameStart = localHeaderOffset + 30;
+      final localNameEnd = localNameStart + lfhNameLen;
+      final centralName = bytes.sublist(
+        cdPos - (extraLen + commentLen + 46 + nameLen),
+        cdPos - (extraLen + commentLen + 46),
+      );
+      if (localFlags != centralFlags ||
+          localMethod != method ||
+          localNameEnd > bytes.length ||
+          !bytes.sublist(localNameStart, localNameEnd).asMap().entries.every(
+            (entry) => entry.value == centralName[entry.key],
+          )) {
+        throw const FormatException('ZIP local and central headers do not match.');
+      }
       final dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
       final dataEnd = dataStart + compSize;
       if (dataStart < 0 || dataEnd > bytes.length || dataEnd < dataStart) {
@@ -280,11 +312,14 @@ class PureDartZipEngine {
         input.close();
         outBytes = boundedOutput.takeBytes();
       } else {
-        continue;
+        throw const FormatException('Unsupported ZIP compression method.');
       }
 
       if (outBytes.length != uncompressedSize) {
         throw const FormatException('ZIP entry size does not match its directory record.');
+      }
+      if (_crc32(outBytes) != expectedCrc) {
+        throw const FormatException('ZIP entry CRC check failed.');
       }
       totalUncompressedBytes += outBytes.length;
       final outFile = File(destination);
@@ -299,6 +334,9 @@ class PureDartZipEngine {
       }
       await outFile.writeAsBytes(outBytes, flush: true);
       extracted++;
+    }
+    if (cdPos != cdEnd) {
+      throw const FormatException('ZIP central directory size is inconsistent.');
     }
     return extracted;
   }
