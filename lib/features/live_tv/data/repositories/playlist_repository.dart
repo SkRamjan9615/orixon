@@ -117,7 +117,6 @@ class PlaylistRepository {
 
   int _allocateSafeChannelNumber({
     required Category category,
-    required Category othersCategory,
     required Set<int> usedNumbers,
     int? currentNumber,
   }) {
@@ -211,8 +210,6 @@ class PlaylistRepository {
       };
 
       final usedNumbers = allChannels.map((c) => c.channelNumber).toSet();
-      final othersCategory = await _getOrCreateCategory('Others');
-
       var inserted = 0;
       var updated = 0;
       final isRemotePlaylist = playlist.sourceUrlOrPath.startsWith('http://') ||
@@ -239,7 +236,6 @@ class PlaylistRepository {
           usedNumbers.remove(oldCh.channelNumber);
           final chNum = _allocateSafeChannelNumber(
             category: category,
-            othersCategory: othersCategory,
             usedNumbers: usedNumbers,
             currentNumber: oldCh.channelNumber,
           );
