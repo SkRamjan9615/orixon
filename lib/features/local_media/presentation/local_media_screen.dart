@@ -9,10 +9,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 import 'local_media_player_screen.dart';
 
 class LocalMediaScreen extends ConsumerStatefulWidget {
-  const LocalMediaScreen({super.key});
+  const LocalMediaScreen({super.key, this.onBack});
+
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<LocalMediaScreen> createState() => _LocalMediaScreenState();
@@ -402,10 +405,10 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(
-                          width: 36,
-                          height: 36,
-                          child: CustomPaint(painter: _OrixonBrandLogoPainter()),
+                        OrixonLogoBackButton(
+                          onPressed: widget.onBack ??
+                              () => Navigator.of(context).maybePop(),
+                          size: 32,
                         ),
                         const SizedBox(width: 14),
                         const Column(
