@@ -873,11 +873,16 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                 ),
                 child: Row(
                   children: [
+                    OrixonLogoBackButton(
+                      onPressed: widget.onBack ??
+                          () => Navigator.of(context).maybePop(),
+                      size: 28,
+                    ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Back',
+                      tooltip: 'Previous webpage',
                       onPressed: () => _webxChannel.invokeMethod('goBack'),
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 15, color: Colors.white70),
+                      icon: const Icon(Icons.chevron_left_rounded, size: 20, color: Colors.white70),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
