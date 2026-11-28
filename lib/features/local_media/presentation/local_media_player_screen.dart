@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:async';
 import 'dart:io';
 
@@ -39,7 +38,6 @@ class _LocalMediaPlayerScreenState
 
   late final Player _player;
   late final VideoController _videoController;
-  final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
   late MediaFile _currentVideo;
   int _currentIndex = 0;
   bool _isSwitching = false;
@@ -73,11 +71,6 @@ class _LocalMediaPlayerScreenState
   int _panStartPosMs = 0;
   double _holdStartX = 0.0;
   int _holdStartPosMs = 0;
-  int _seekOriginPosMs = 0;
-  Uint8List? _seekPreviewBytes;
-  int _lastThumbReqEpochMs = 0;
-  int _lastLiveScrubEpochMs = 0;
-  bool _thumbBusy = false;
   Tracks _tracks = const Tracks();
   double _playbackSpeed = 1.0;
   double _savedSpeedBeforeHold = 1.0;
@@ -850,7 +843,7 @@ class _LocalMediaPlayerScreenState
     final totalPitch = (_vrPitch + _gyroPitch).clamp(-0.85, 0.85);
     final m = Matrix4.identity()
       ..setEntry(3, 2, 0.0012)
-      ..scale(zoomScale, zoomScale, 1.0)
+      ..scaleByDouble(zoomScale, zoomScale, 1.0, 1.0)
       ..rotateX(totalPitch * 0.42)
       ..rotateY(-totalYaw * 0.48);
 
@@ -1122,8 +1115,7 @@ class _LocalMediaPlayerScreenState
                     : (details) {
                         _holdStartX = details.localPosition.dx;
                         _holdStartPosMs = _position.inMilliseconds;
-                        _seekOriginPosMs = _position.inMilliseconds;
-                        final width = MediaQuery.sizeOf(context).width;
+                                    final width = MediaQuery.sizeOf(context).width;
                         if (details.localPosition.dx >= width * 0.5) {
                           _savedSpeedBeforeHold = _playbackSpeed;
                           setState(() => _isHolding2x = true);
@@ -1165,8 +1157,7 @@ class _LocalMediaPlayerScreenState
                           final target = _position;
                           setState(() {
                             _isHoldSlideSeeking = false;
-                            _seekPreviewBytes = null;
-                          });
+                                          });
                           _seek(target).then((_) {
                             if (mounted && !_isPlaying) {
                               _player.play();
@@ -1180,8 +1171,7 @@ class _LocalMediaPlayerScreenState
                         _panStartX = details.localPosition.dx;
                         _panStartY = details.localPosition.dy;
                         _panStartPosMs = _position.inMilliseconds;
-                        _seekOriginPosMs = _position.inMilliseconds;
-                        _panMode = 'none';
+                                      _panMode = 'none';
                       },
                 onPanUpdate: _isLocked
                     ? null
@@ -1245,8 +1235,7 @@ class _LocalMediaPlayerScreenState
                           final target = _position;
                           setState(() {
                             _isHoldSlideSeeking = false;
-                            _seekPreviewBytes = null;
-                            _panMode = 'none';
+                                              _panMode = 'none';
                           });
                           _seek(target).then((_) {
                             if (mounted && !_isPlaying) {
@@ -1506,8 +1495,7 @@ class _LocalMediaPlayerScreenState
                                                   maxMs > 0 ? maxMs.toDouble() : 1,
                                                 ),
                                                 onChangeStart: (_) {
-                                                  _seekOriginPosMs = _position.inMilliseconds;
-                                                  setState(() => _isDraggingSlider = true);
+                                                                                              setState(() => _isDraggingSlider = true);
                                                   _hideControlsTimer?.cancel();
                                                 },
                                                 onChanged: maxMs > 0
@@ -1519,8 +1507,7 @@ class _LocalMediaPlayerScreenState
                                                     ? (value) {
                                                         setState(() {
                                                           _isDraggingSlider = false;
-                                                          _seekPreviewBytes = null;
-                                                        });
+                                                                                                            });
                                                         _seek(
                                                           Duration(
                                                             milliseconds: value.round(),
