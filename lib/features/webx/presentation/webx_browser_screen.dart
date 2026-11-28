@@ -81,12 +81,15 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   void initState() {
     super.initState();
     _webxChannel.setMethodCallHandler(_onNativeCall);
-    _loadSavedShortcuts();
-    if (widget.initialQuery != null && widget.initialQuery!.trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _navigateTo(widget.initialQuery!);
-      });
-    }
+    _loadSavedShortcuts().then((_) {
+      if (!mounted) return;
+      final query = widget.initialQuery?.trim() ?? '';
+      if (query.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _navigateTo(query);
+        });
+      }
+    });
   }
 
   @override
