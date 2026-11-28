@@ -311,26 +311,9 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
-    private fun forceStartupVolumeTo75Percent() {
-        try {
-            val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
-                } catch (_: Throwable) {}
-            }
-            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val targetVol = Math.round(maxVol * 0.75f).toInt().coerceIn(1, maxVol)
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-        } catch (_: Throwable) {}
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startFullAppGyroEngine()
-        forceStartupVolumeTo75Percent()
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 150)
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 400)
         enableNetworkTurboMode()
     }
 
@@ -822,10 +805,6 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 "openUrlExternal" -> {
                     val u = call.argument<String>("url") ?: "https://skramjanali.github.io/orixon"
                     openUrlExternal(u)
-                    result.success(true)
-                }
-                "setStartupVolume75" -> {
-                    forceStartupVolumeTo75Percent()
                     result.success(true)
                 }
                 "getDeviceVolumePercent" -> {
