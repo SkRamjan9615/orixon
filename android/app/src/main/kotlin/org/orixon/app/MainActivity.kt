@@ -40,6 +40,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -482,7 +483,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 pendingPermissionResult = null
             }
             MEDIA_DELETE_REQUEST -> {
-                pendingDeleteResult?.success(resultCode == RESULT_OK)
+                pendingDeleteResult?.success(resultCode == android.app.Activity.RESULT_OK)
                 pendingDeleteResult = null
             }
         }
