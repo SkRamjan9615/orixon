@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/database/app_database.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 import '../../../core/providers/app_providers.dart';
 
 class LocalMediaPlayerScreen extends ConsumerStatefulWidget {
@@ -1341,13 +1342,9 @@ class _LocalMediaPlayerScreenState
                                 padding: const EdgeInsets.fromLTRB(12, 6, 14, 18),
                                 child: Row(
                                   children: [
-                                    IconButton(
-                                      tooltip: 'Back',
+                                    OrixonLogoBackButton(
                                       onPressed: () => Navigator.of(context).maybePop(),
-                                      icon: const Icon(
-                                        Icons.arrow_back_rounded,
-                                        color: Colors.white,
-                                      ),
+                                      size: 30,
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
