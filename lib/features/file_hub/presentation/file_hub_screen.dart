@@ -638,16 +638,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
       if (firstLength != await second.length() || firstLength > 64 * 1024 * 1024) {
         return false;
       }
-      final a = await first.openRead().fold<BytesBuilder>(
-        BytesBuilder(copy: false),
-        (builder, chunk) => builder..add(chunk),
-      );
-      final b = await second.openRead().fold<BytesBuilder>(
-        BytesBuilder(copy: false),
-        (builder, chunk) => builder..add(chunk),
-      );
-      final aa = a.takeBytes();
-      final bb = b.takeBytes();
+      final aa = await first.readAsBytes();
+      final bb = await second.readAsBytes();
       if (aa.length != bb.length) return false;
       for (var i = 0; i < aa.length; i++) {
         if (aa[i] != bb[i]) return false;
@@ -692,6 +684,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
         }
       }
       if (!mounted) return;
+      final groupSizes = <int>[];
+      for (final group in groups) {
+        groupSizes.add(await group.first.length());
+      }
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -706,7 +702,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                     children: [
                       for (var i = 0; i < groups.length; i++) ...[
                         Text(
-                          'Group ${i + 1} • ${_formatBytes(await groups[i].first.length())}',
+                          'Group ${i + 1} • ${_formatBytes(groupSizes[i])}',
                           style: const TextStyle(color: _cyan, fontWeight: FontWeight.w800),
                         ),
                         for (final file in groups[i])
