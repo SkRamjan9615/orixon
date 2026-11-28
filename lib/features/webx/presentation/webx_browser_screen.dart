@@ -236,32 +236,93 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   }
 
   Future<void> _startDownload(String url, String name) async {
-    final dir = Directory('/storage/emulated/0/Download');
-    final folder = dir.existsSync() ? dir.path : Directory.current.path;
-    final cleanName = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final task = _WebDownloadTask(fileName: cleanName, url: url, savePath: p.join(folder, cleanName));
-    setState(() => _downloads.insert(0, task));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Downloading $cleanName...')));
-    final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Only valid HTTP/HTTPS downloads are supported.')),
+        );
+      }
+      return;
+    }
+
+    const maxDownloadBytes = 100 * 1024 * 1024;
+    final downloadDir = Directory('/storage/emulated/0/Download');
+    final folder = downloadDir.existsSync()
+        ? downloadDir.path
+        : Directory.systemTemp.path;
+    final baseName = p.basename(name)
+        .replaceAll(RegExp(r'[\\/:*?"<>|\\x00-\\x1F]'), '_')
+        .trim();
+    final cleanName = baseName.isEmpty || baseName == '.' || baseName == '..'
+        ? 'download.bin'
+        : baseName.substring(0, baseName.length.clamp(0, 180));
+    var savePath = p.join(folder, cleanName);
+    var suffix = 1;
+    while (await File(savePath).exists()) {
+      final ext = p.extension(cleanName);
+      final stem = p.basenameWithoutExtension(cleanName);
+      savePath = p.join(folder, '$stem ($suffix)$ext');
+      suffix++;
+    }
+
+    final task = _WebDownloadTask(
+      fileName: p.basename(savePath),
+      url: uri.toString(),
+      savePath: savePath,
+    );
+    if (mounted) {
+      setState(() => _downloads.insert(0, task));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Downloading ${task.fileName}...')),
+      );
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    IOSink? sink;
+    var completed = false;
     try {
-      final req = await client.getUrl(Uri.parse(url));
-      final resp = await req.close();
-      task.totalBytes = resp.contentLength > 0 ? resp.contentLength : 0;
-      final sink = File(task.savePath).openWrite();
-      await for (final chunk in resp) {
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      final response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Download returned HTTP ${response.statusCode}.');
+      }
+      if (response.contentLength > maxDownloadBytes) {
+        throw const HttpException('Download exceeds the 100 MB safety limit.');
+      }
+      task.totalBytes = response.contentLength > 0 ? response.contentLength : 0;
+      final output = File(savePath);
+      sink = output.openWrite(mode: FileMode.writeOnly);
+      await for (final chunk in response) {
         if (task.canceled) {
-          await sink.close();
-          return;
+          throw const HttpException('Download canceled.');
+        }
+        task.downloadedBytes += chunk.length;
+        if (task.downloadedBytes > maxDownloadBytes) {
+          throw const HttpException('Download exceeds the 100 MB safety limit.');
         }
         sink.add(chunk);
-        task.downloadedBytes += chunk.length;
       }
+      await sink.flush();
       await sink.close();
+      sink = null;
+      completed = true;
       if (mounted) setState(() => task.status = 'Completed');
     } catch (_) {
-      if (mounted) setState(() => task.status = 'Failed');
+      try { await sink?.close(); } catch (_) {}
+      try { await File(savePath).delete(); } catch (_) {}
+      if (mounted) {
+        setState(() => task.status = task.canceled ? 'Canceled' : 'Failed');
+      }
     } finally {
-      client.close();
+      client.close(force: true);
+      if (!completed) {
+        try { await File(savePath).delete(); } catch (_) {}
+      }
     }
   }
 
