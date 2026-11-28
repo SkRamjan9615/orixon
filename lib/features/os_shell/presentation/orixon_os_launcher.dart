@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
@@ -221,11 +222,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   String _homeWallpaperTheme = 'Orixon Default';
   String _homeCustomPhotoPath = '';
 
-  String _tr(String en, String bn, String hi) {
-    if (_appLocale.contains('বাংলা')) return bn;
-    if (_appLocale.contains('हिन्दी')) return hi;
-    return en;
-  }
 
   Future<void> _loadAmbientAndLocaleSettings() async {
     try {
