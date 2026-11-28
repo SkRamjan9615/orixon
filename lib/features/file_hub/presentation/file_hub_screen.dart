@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -92,6 +93,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
   final int _ftpPort = 2121;
   bool _httpShareRunning = false;
   bool _ftpRunning = false;
+  String? _httpShareToken;
   bool _lanRadarRunning = false;
   final Map<String, _LanPeer> _lanPeers = {};
   final TextEditingController _searchController = TextEditingController();
@@ -747,44 +749,159 @@ class _FileHubScreenState extends State<FileHubScreen> {
     }
   }
 
+  String _newShareToken() {
+    final random = math.Random.secure();
+    return List<int>.generate(24, (_) => random.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+
+  String _htmlEscape(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+
   Future<void> _toggleHttpShare(bool enable) async {
     if (!enable) {
       await _httpShareServer?.close(force: true);
       _httpShareServer = null;
+      _httpShareToken = null;
       if (mounted) setState(() => _httpShareRunning = false);
       return;
     }
     try {
       await _detectLocalIp();
-      _httpShareServer = await HttpServer.bind(InternetAddress.anyIPv4, _httpPort, shared: true);
-      _httpShareServer!.listen((req) async {
-        if (req.method == 'GET' && req.uri.path == '/download') {
-          final f = File(req.uri.queryParameters['path'] ?? '');
-          if (f.existsSync()) {
-            req.response.headers.set('Content-Disposition', 'attachment; filename="${Uri.encodeComponent(p.basename(f.path))}"');
-            await req.response.addStream(f.openRead());
+      final token = _newShareToken();
+      final server = await HttpServer.bind(InternetAddress.anyIPv4, _httpPort, shared: true);
+      _httpShareToken = token;
+      _httpShareServer = server;
+      server.listen((req) async {
+        try {
+          if (req.uri.queryParameters['token'] != token) {
+            req.response.statusCode = HttpStatus.unauthorized;
+            req.response.write('Unauthorized');
             await req.response.close();
             return;
           }
+
+          if (req.method == 'GET' && req.uri.path == '/download') {
+            final requested = req.uri.queryParameters['path'];
+            if (requested == null || requested.isEmpty) {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            final root = Directory(_currentPath);
+            if (!root.existsSync()) {
+              req.response.statusCode = HttpStatus.notFound;
+              await req.response.close();
+              return;
+            }
+            final rootPath = await root.resolveSymbolicLinks();
+            final file = File(requested);
+            if (!file.existsSync() || await FileSystemEntity.type(
+                    file.path, followLinks: false) != FileSystemEntityType.file) {
+              req.response.statusCode = HttpStatus.notFound;
+              await req.response.close();
+              return;
+            }
+            final resolvedFile = await file.resolveSymbolicLinks();
+            if (p.dirname(resolvedFile) != rootPath) {
+              req.response.statusCode = HttpStatus.forbidden;
+              await req.response.close();
+              return;
+            }
+            req.response.headers.set(
+              HttpHeaders.contentDispositionHeader,
+              'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
+            );
+            req.response.headers.set(HttpHeaders.xContentTypeOptionsHeader, 'nosniff');
+            await req.response.addStream(File(resolvedFile).openRead());
+            await req.response.close();
+            return;
+          }
+
+          if (req.method == 'POST' && req.uri.path == '/upload') {
+            const maxUploadBytes = 100 * 1024 * 1024;
+            final rawName = req.uri.queryParameters['name'] ?? 'upload.bin';
+            final safeName = p.basename(rawName).replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_');
+            if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            final base = _volumes.isNotEmpty
+                ? _volumes.first.path
+                : '/storage/emulated/0';
+            final downloadDir = Directory(p.join(base, 'Download'));
+            await downloadDir.create(recursive: true);
+            final rootPath = await downloadDir.resolveSymbolicLinks();
+            final destination = p.join(rootPath, safeName);
+            if (p.dirname(destination) != rootPath) {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            final sink = File(destination).openWrite();
+            var received = 0;
+            try {
+              await for (final chunk in req) {
+                received += chunk.length;
+                if (received > maxUploadBytes) {
+                  await sink.close();
+                  await File(destination).delete().catchError((_) => File(destination));
+                  req.response.statusCode = HttpStatus.payloadTooLarge;
+                  await req.response.close();
+                  return;
+                }
+                sink.add(chunk);
+              }
+              await sink.close();
+            } catch (_) {
+              await sink.close();
+              rethrow;
+            }
+            unawaited(_loadEntries());
+            req.response.statusCode = HttpStatus.created;
+            req.response.write('Uploaded');
+            await req.response.close();
+            return;
+          }
+
+          if (req.method != 'GET' || req.uri.path != '/') {
+            req.response.statusCode = HttpStatus.notFound;
+            await req.response.close();
+            return;
+          }
+          final directory = Directory(_currentPath);
+          final items = directory.existsSync()
+              ? directory.listSync(followLinks: false).whereType<File>().toList()
+              : <File>[];
+          final rows = items.map((file) {
+            final name = _htmlEscape(p.basename(file.path));
+            final path = Uri.encodeComponent(file.path);
+            return '<div style="padding:8px;border-bottom:1px solid #1E293B">📄 $name <a style="color:#26E7FF;float:right" href="/download?token=$token&amp;path=$path">Download</a></div>';
+          }).join();
+          req.response.headers.contentType = ContentType.html;
+          req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+          req.response.headers.set(HttpHeaders.xContentTypeOptionsHeader, 'nosniff');
+          req.response.write('<html><body style="background:#050B14;color:#fff;font-family:sans-serif;padding:24px"><h2>ORIXON Wi-Fi File Hub</h2><input type="file" id="f"><button onclick="const x=document.getElementById(\'f\');if(x.files.length){fetch(\'/upload?token=$token&name=\'+encodeURIComponent(x.files[0].name),{method:\'POST\',body:x.files[0]}).then(r=>{if(!r.ok)throw Error(r.status);location.reload()}).catch(e=>alert(\'Upload failed: \'+e))}">Upload to ORIXON</button><hr>$rows</body></html>');
+          await req.response.close();
+        } catch (_) {
+          try {
+            req.response.statusCode = HttpStatus.internalServerError;
+            await req.response.close();
+          } catch (_) {}
         }
-        if (req.method == 'POST' && req.uri.path == '/upload') {
-          final safe = p.basename(req.uri.queryParameters['name'] ?? 'upload.bin');
-          final dl = Directory(p.join(_volumes.first.path, 'Download'))..createSync(recursive: true);
-          final sink = File(p.join(dl.path, safe)).openWrite();
-          await req.forEach(sink.add);
-          await sink.close();
-          unawaited(_loadEntries());
-          req.response..statusCode = 200..write('OK')..close();
-          return;
-        }
-        final items = Directory(_currentPath).existsSync() ? Directory(_currentPath).listSync(followLinks: false) : <FileSystemEntity>[];
-        final rows = items.whereType<File>().map((f) => '<div style="padding:8px;border-bottom:1px solid #1E293B">📄 ${p.basename(f.path)} <a style="color:#26E7FF;float:right" href="/download?path=${Uri.encodeComponent(f.path)}">Download</a></div>').join();
-        req.response.headers.contentType = ContentType.html;
-        req.response.write('<html><body style="background:#050B14;color:#fff;font-family:sans-serif;padding:24px"><h2>⚡ ORIXON Wi-Fi File Hub</h2><input type="file" id="f"><button onclick="fetch(\'/upload?name=\'+encodeURIComponent(f.files[0].name),{method:\'POST\',body:f.files[0]}).then(()=>location.reload())">Upload to ORIXON</button><hr>$rows</body></html>');
-        await req.response.close();
       });
       if (mounted) setState(() => _httpShareRunning = true);
-    } catch (e) { _showSnack('Wi-Fi Share error: $e'); }
+      _showSnack('Wi-Fi Share active. Access token is embedded in the session page.');
+    } catch (e) {
+      _httpShareToken = null;
+      _showSnack('Wi-Fi Share error: $e');
+    }
   }
 
   Future<void> _toggleFtpServer(bool enable) async {
@@ -794,12 +911,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
       if (mounted) setState(() => _ftpRunning = false);
       return;
     }
-    try {
-      await _detectLocalIp();
-      _ftpServer = await ServerSocket.bind(InternetAddress.anyIPv4, _ftpPort, shared: true);
-      _ftpServer!.listen((client) => FtpClientSession(socket: client, localIp: _localIp, rootPath: _volumes.first.path).start());
-      if (mounted) setState(() => _ftpRunning = true);
-    } catch (e) { _showSnack('FTP error: $e'); }
+    // FTP is intentionally disabled until authenticated sessions and strict
+    // root-confined path handling are implemented and covered by tests.
+    if (mounted) {
+      setState(() => _ftpRunning = false);
+      _showSnack('FTP is temporarily disabled for security. Use the protected Wi-Fi Web Portal.');
+    }
   }
 
   Future<void> _toggleLanRadar(bool enable) async {
@@ -1028,9 +1145,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
               icon: Icons.dns_rounded,
               title: 'Wireless FTP (Send & Receive)',
               subtitle: _ftpRunning
-                  ? 'Connect to ftp://$_localIp:$_ftpPort from PC, Mac or File Manager'
-                  : 'Start FTP server for full wireless storage management',
-              badge: _ftpRunning ? 'ONLINE • :$_ftpPort' : 'TAP TO START',
+                  ? 'FTP server active'
+                  : 'Temporarily disabled pending secure login and path isolation',
+              badge: _ftpRunning ? 'ONLINE • :$_ftpPort' : 'SECURITY HOLD',
               color: _gold,
               active: _ftpRunning,
               onTap: () => _toggleFtpServer(!_ftpRunning),
