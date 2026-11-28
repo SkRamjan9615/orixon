@@ -805,7 +805,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             vertical: 5,
           ),
           decoration: BoxDecoration(
-            color: const Color(0xFF0B1426).withValues(alpha: 0.85),
+            color: const Color(0xFF0E1729).withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(30),
             border: Border.all(color: Colors.white12),
           ),
@@ -2171,6 +2171,11 @@ class _OsFocusState extends State<_OsFocus> {
   bool _f = false;
   bool _h = false;
 
+  void _activate() {
+    HapticFeedback.selectionClick();
+    widget.onTap();
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = _f || _h;
@@ -2186,11 +2191,11 @@ class _OsFocusState extends State<_OsFocus> {
       },
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) => widget.onTap(),
+          onInvoke: (_) => _activate(),
         ),
       },
       child: GestureDetector(
-        onTap: widget.onTap,
+        onTap: _activate,
         child: AnimatedScale(
           scale: active ? widget.scale : 1.0,
           duration: const Duration(milliseconds: 220),
