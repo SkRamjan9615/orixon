@@ -1607,7 +1607,11 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) =>
-                                LocalMediaPlayerScreen(video: video),
+                                LocalMediaPlayerScreen(
+                                  video: video,
+                                  playlist: items,
+                                  initialIndex: items.indexOf(video),
+                                ),
                           ),
                         );
                       },
