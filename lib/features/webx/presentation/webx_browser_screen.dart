@@ -147,7 +147,20 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
           _activeTab.title = title;
         }
       });
-    } else if (call.method == 'onTitleChanged') {\n      final args = Map<String, dynamic>.from(call.arguments as Map);\n      final title = (args['title'] ?? '').toString();\n      final url = (args['url'] ?? '').toString();\n      setState(() {\n        if (url.isNotEmpty) {\n          _currentUrl = url;\n          _activeTab.url = url;\n        }\n        if (title.isNotEmpty && !_activeTab.showHome) {\n          _activeTab.title = title;\n        }\n      });\n    } else if (call.method == 'onProgress') {
+    } else if (call.method == 'onTitleChanged') {
+      final args = Map<String, dynamic>.from(call.arguments as Map);
+      final title = (args['title'] ?? '').toString();
+      final url = (args['url'] ?? '').toString();
+      setState(() {
+        if (url.isNotEmpty) {
+          _currentUrl = url;
+          _activeTab.url = url;
+        }
+        if (title.isNotEmpty && !_activeTab.showHome) {
+          _activeTab.title = title;
+        }
+      });
+    } else if (call.method == 'onProgress') {
       setState(() => _progress = (call.arguments as int?) ?? 0);
     } else if (call.method == 'onDownloadStart') {
       final args = Map<String, dynamic>.from(call.arguments as Map);
