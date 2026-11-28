@@ -624,25 +624,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'Share Hub module',
       'WebX module',
     ];
-    final batch = <AppSettingsCompanion>[];
     for (final module in modules) {
       final value = enabled.contains(module);
       _values[_key('System & Advanced', module)] = value.toString();
-      batch.add(AppSettingsCompanion.insert(
-        key: _key('System & Advanced', module),
-        value: value.toString(),
-        category: 'System & Advanced',
-      ));
+      await widget.database
+          .into(widget.database.appSettings)
+          .insertOnConflictUpdate(
+            AppSettingsCompanion.insert(
+              key: _key('System & Advanced', module),
+              value: value.toString(),
+              category: 'System & Advanced',
+            ),
+          );
     }
-    await widget.database.batch((b) {
-      for (final row in batch) {
-        b.insert(
-          widget.database.appSettings,
-          row,
-          mode: InsertMode.insertOrReplace,
-        );
-      }
-    });
     if (mounted) {
       setState(() {});
       _showToast('$preset workspace enabled');
