@@ -5,6 +5,28 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+class _BoundedBytesSink implements Sink<List<int>> {
+  final int maxBytes;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+  int _length = 0;
+
+  _BoundedBytesSink(this.maxBytes);
+
+  @override
+  void add(List<int> chunk) {
+    if (chunk.length > maxBytes - _length) {
+      throw const FormatException('ZIP decompressed data exceeds extraction safety limits.');
+    }
+    _length += chunk.length;
+    _builder.add(chunk);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
+}
+
 class PureDartZipEngine {
   static final List<int> _crcTable = List<int>.generate(256, (n) {
     var c = n;
@@ -236,11 +258,27 @@ class PureDartZipEngine {
       }
       final slice = bytes.sublist(dataStart, dataEnd);
 
+      final remainingTotalBytes = maxTotalExtractedBytes - totalUncompressedBytes;
+      final outputLimit = [
+        maxEntryBytes,
+        remainingTotalBytes,
+        uncompressedSize,
+      ].reduce((a, b) => a < b ? a : b);
+
       Uint8List outBytes;
       if (method == 0) {
+        if (slice.length > outputLimit) {
+          throw const FormatException('ZIP entry exceeds extraction safety limits.');
+        }
         outBytes = Uint8List.fromList(slice);
       } else if (method == 8) {
-        outBytes = Uint8List.fromList(rawInflate.convert(slice));
+        // Stream decompression into a bounded sink. Never let an attacker-controlled
+        // DEFLATE stream allocate its full expanded size before enforcing limits.
+        final boundedOutput = _BoundedBytesSink(outputLimit);
+        final input = rawInflate.startChunkedConversion(boundedOutput);
+        input.add(slice);
+        input.close();
+        outBytes = boundedOutput.takeBytes();
       } else {
         continue;
       }
