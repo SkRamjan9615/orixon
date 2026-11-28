@@ -141,22 +141,13 @@ class PlaylistRepository {
               usedNumbers: usedNumbers,
             );
     } catch (_) {
-      // IMPORTANT: Keep the channel's true category! Only allocate an available number!
-      try {
-        return channelNumberAllocator.allocate(
-          rangeStart: othersCategory.rangeStart,
-          rangeEnd: LiveTvCategories.othersRangeEnd,
-          usedNumbers: usedNumbers,
-        );
-      } catch (_) {
-        var next = usedNumbers.isEmpty
-            ? 1000
-            : (usedNumbers.reduce((a, b) => a > b ? a : b) + 1);
-        while (usedNumbers.contains(next)) {
-          next++;
-        }
-        return next;
-      }
+      // Keep the channel's true category, but use the reserved Others range
+      // when its category is full. Never allocate outside a defined range.
+      return channelNumberAllocator.allocate(
+        rangeStart: othersCategory.rangeStart,
+        rangeEnd: LiveTvCategories.othersRangeEnd,
+        usedNumbers: usedNumbers,
+      );
     }
   }
 
