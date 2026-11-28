@@ -91,13 +91,13 @@ class _LocalMediaPlayerScreenState
   String? _activeSideIndicator;
   double _sideIndicatorValue = 100.0;
 
-  // HDR mode: 0 = Off, 1 = HDR10 Vivid, 2 = Cinema Warm HDR
+  // Colour presets: display filters only; these are not HDR output modes.
   int _hdrMode = 0;
-  static const List<String> _hdrLabels = ['HDR', 'HDR10', 'HDR+'];
+  static const List<String> _hdrLabels = ['Color', 'Vivid', 'Cinema'];
 
-  // VR mode: 0 = Off, 1 = VR 360 Sphere, 2 = VR 3D Headset (Side-by-Side)
+  // View modes: gyro-assisted flat view and side-by-side; not spherical 360 playback.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['VR', 'VR 360°', '3D Headset'];
+  static const List<String> _vrLabels = ['View', 'Gyro View', 'Side-by-Side'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
@@ -1319,7 +1319,7 @@ class _LocalMediaPlayerScreenState
                         color: _accent,
                       ),
 
-                    // TOP OVERLAY BAR: Back, Title, Transparent HDR & VR text, Lock, Audio, Subtitles, Aspect Ratio, Fullscreen
+                    // TOP OVERLAY BAR: Logo Back, Title, Colour & View Modes, Lock, Audio, Subtitles, Aspect Ratio, Fullscreen
                     Positioned(
                       top: 0,
                       left: 0,
