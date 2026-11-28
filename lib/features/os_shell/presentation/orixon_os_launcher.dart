@@ -4,12 +4,10 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
@@ -220,11 +218,8 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       ),
     );
   }
-  String _ambientWallpaperTheme = 'Cyberpunk Cyan';
-  String _ambientCustomPhotoPath = '';
   String _homeWallpaperTheme = 'Orixon Default';
   String _homeCustomPhotoPath = '';
-  String _appLocale = 'System default';
 
   String _tr(String en, String bn, String hi) {
     if (_appLocale.contains('বাংলা')) return bn;
@@ -237,18 +232,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       final db = ref.read(appDatabaseProvider);
       final rows = await db.select(db.appSettings).get();
       for (final r in rows) {
-        if (r.key.endsWith('Ambient Wallpaper') || r.key.endsWith('Ambient Wallpaper Theme')) {
-          _ambientWallpaperTheme = r.value;
-        } else if (r.key.endsWith('Home Screen Wallpaper')) {
+        if (r.key.endsWith('Home Screen Wallpaper')) {
           _homeWallpaperTheme = r.value;
         } else if (r.key == 'home_custom_wallpaper_path') {
           _homeCustomPhotoPath = r.value;
-        } else if (r.key.endsWith('Ambient Wallpaper Theme')) {
-          _ambientWallpaperTheme = r.value;
-        } else if (r.key == 'ambient_custom_wallpaper_path') {
-          _ambientCustomPhotoPath = r.value;
-        } else if (r.key.endsWith('Set locale')) {
-          _appLocale = r.value;
         }
       }
       if (mounted) setState(() {});
@@ -257,14 +244,8 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   bool _showSearchModal = false;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  final SpeechToText _speech = SpeechToText();
-  String _searchQuery = '';
-  String _searchFilter = 'All';
   String? _webxInitialQuery;
-  bool _speechAvailable = false;
-  bool _isListening = false;
   int? _searchInitialChannelId;
-  OsViewState _viewState = OsViewState.loaded;
   String? _subScreen;
   String? _pipTitle;
   bool _pipPlaying = true;
@@ -281,78 +262,9 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   DateTime _now = DateTime.now();
   late AnimationController _pulseCtrl;
 
-  static const _channels = [
-    (
-      'Star Sports',
-      '1 HD',
-      'LIVE • IND vs AUS • 1080p 60fps',
-      Color(0xFF00B4D8),
-      true,
-      0,
-    ),
-    (
-      'LIVE',
-      'TEN 1',
-      'LIVE • Champions League • Dolby Audio',
-      Color(0xFF2563EB),
-      true,
-      1,
-    ),
-    (
-      'ZEE',
-      'TV HD',
-      'NOW • Prime Time Cinema • HD',
-      Color(0xFFF97316),
-      true,
-      2,
-    ),
-    (
-      'STREAM',
-      'HD',
-      'UP NEXT • Grand Finale • 9:00 PM',
-      Color(0xFFEC4899),
-      false,
-      3,
-    ),
-    (
-      'LIVE',
-      'TV',
-      'LIVE • Premier Sports • 60fps',
-      Color(0xFF3B82F6),
-      true,
-      4,
-    ),
-  ];
+;
 
-  static const _videos = [
-    (
-      'Eternal Horizon',
-      '4K HDR • 28m left',
-      '1:32:17',
-      0.72,
-      Color(0xFFD97736),
-      [Color(0xFF4A2511), Color(0xFFD97736), Color(0xFF1A141E)],
-      'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=700&q=80',
-    ),
-    (
-      'Crimson Dynasty',
-      'Dolby Vision • 1h 12m left',
-      '2:48:20',
-      0.48,
-      Color(0xFFDC2626),
-      [Color(0xFF3B1216), Color(0xFF9E2A2B), Color(0xFF141820)],
-      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=700&q=80',
-    ),
-    (
-      'Solaris Rising',
-      '4K UHD • 18m left',
-      '2:40:15',
-      0.88,
-      Color(0xFFF59E0B),
-      [Color(0xFF5A2A0C), Color(0xFFF58529), Color(0xFF120D0A)],
-      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=700&q=80',
-    ),
-  ];
+;
 
   @override
   void initState() {
@@ -383,7 +295,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     _inactivityTimer = null;
     _clockTimer.cancel();
     _networkTimer.cancel();
-    unawaited(_speech.cancel());
     _searchController.dispose();
     _searchFocusNode.dispose();
     _pulseCtrl.dispose();
@@ -474,13 +385,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     }
   }
 
-  void _startPlayback(String title) {
-    setState(() {
-      _pipTitle = title;
-      _pipPlaying = true;
-      _subScreen = null;
-    });
-  }
 
   void _handleBack() {
     if (_screensaverActive) {
@@ -521,8 +425,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     final min = d.minute.toString().padLeft(2, '0');
     return '$h:$min ${d.hour >= 12 ? 'PM' : 'AM'}';
   }
-
-  bool get _isHomeScreen => _navIndex == 0 && _subScreen == null;
 
   void _syncInactivityTimer() {
     final isPlayingTvOrPip = (_subScreen == 'LIVE TV') || (_pipTitle != null && _pipPlaying);
@@ -1241,52 +1143,12 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildBottomOsHintBar() {
-    return Wrap(
-      spacing: 14,
-      runSpacing: 6,
-      children: [
-        _hintBadge('OK / Enter', 'Play & Open'),
-        _hintBadge('Long Press / ★', 'Toggle Favorite'),
-        _hintBadge('Back / Esc', 'Previous Screen'),
-      ],
-    );
-  }
 
-  Widget _hintBadge(String keyLabel, String action) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: Colors.white12,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: Text(
-            keyLabel,
-            style: const TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          action,
-          style: const TextStyle(fontSize: 10.5, color: OsTokens.textSoft),
-        ),
-      ],
-    );
-  }
 
   // ===========================================================================
   // MAIN CONTENT CANVAS (Adaptive for Widescreen TV/Desktop & Portrait Phone)
   // ===========================================================================
   Widget _buildMainContent({required bool isWide, required bool compact}) {
-    const loading = false;
     if (!isWide) {
       // Portrait Mobile Scrollable View
       return ListView(
@@ -1302,7 +1164,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
           const SizedBox(height: 8),
           SizedBox(
             height: _showAllRecentChannels ? 256 : 80,
-            child: loading ? _buildSkeleton(3, 10) : _buildChannelsRow(),
+            child: _buildChannelsRow(),
           ),
           const SizedBox(height: 16),
           _buildHeader(
@@ -1316,7 +1178,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
           const SizedBox(height: 8),
           SizedBox(
             height: 130,
-            child: loading ? _buildSkeleton(2, 12) : _buildVideosRow(),
+            child: _buildVideosRow(),
           ),
         ],
       );
@@ -1337,7 +1199,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         SizedBox(height: compact ? 5 : 7),
         Expanded(
           flex: _showAllRecentChannels ? 40 : 23,
-          child: loading ? _buildSkeleton(5, 10) : _buildChannelsRow(),
+          child: _buildChannelsRow(),
         ),
         SizedBox(height: compact ? 8 : 12),
         _buildHeader(
@@ -1351,88 +1213,14 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         SizedBox(height: compact ? 5 : 7),
         Expanded(
           flex: _showAllRecentChannels ? 21 : 30,
-          child: loading ? _buildSkeleton(3, 12) : _buildVideosRow(),
+          child: _buildVideosRow(),
         ),
       ],
     );
   }
 
-  Widget _buildHeroBannerRow(bool loading) {
-    if (loading) return _buildSkeleton(2, 16);
 
-    final channelBadge = ref
-        .watch(totalChannelCountProvider)
-        .when(
-          data: (count) => '$count CHANNELS',
-          loading: () => '... CHANNELS',
-          error: (_, _) => 'CHANNELS',
-        );
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _buildHeroCard(
-            title: 'TV',
-            sub: 'Television Experience',
-            badge: channelBadge,
-            accent: OsTokens.cyan,
-            colors: const [
-              Color(0xFF0A2338),
-              Color(0xFF0E3B5C),
-              Color(0xFF061626),
-            ],
-            icon: CustomPaint(painter: _TvIconPainter(OsTokens.cyan)),
-            art: CustomPaint(painter: _StadiumPainter()),
-            onFocus: () => _setAmbient(
-              OsTokens.cyan,
-              'TV • Sports, News & Entertainment in Full HD',
-            ),
-            onTap: () => setState(() {
-              _navIndex = 0;
-              _subScreen = 'LIVE TV';
-            }),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _buildHeroCard(
-            title: 'MEDIA HUB',
-            sub: 'Your Personal Library',
-            badge: '4K HDR PLAYER',
-            accent: OsTokens.purple,
-            colors: const [
-              Color(0xFF22133A),
-              Color(0xFF3E1D68),
-              Color(0xFF160B28),
-            ],
-            icon: CustomPaint(painter: _FolderIconPainter(OsTokens.purple)),
-            art: CustomPaint(painter: _ReelPainter()),
-            onFocus: () => _setAmbient(
-              OsTokens.purple,
-              'MEDIA HUB • Play 4K Movies from Storage',
-            ),
-            onTap: () => setState(() {
-              _navIndex = 1;
-              _subScreen = 'MEDIA HUB';
-            }),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHeroCard({
-    required String title,
-    required String sub,
-    required String badge,
-    required Color accent,
-    required List<Color> colors,
-    required Widget icon,
-    required Widget art,
-    required VoidCallback onFocus,
-    required VoidCallback onTap,
-  }) {
+) {
     return _OsFocus(
       scale: 1.02,
       onFocus: onFocus,
@@ -1779,150 +1567,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildChannelLogo(String name, String sub, int type) {
-    if (type == 0) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.star_border_purple500_rounded,
-            color: Colors.white,
-            size: 24,
-          ),
-          Text(
-            name,
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          Text(
-            sub,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              color: OsTokens.textSoft,
-            ),
-          ),
-        ],
-      );
-    }
-    if (type == 1 || type == 4) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1.5),
-            color: Colors.black,
-            child: Text(
-              name,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.6,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1.5),
-            color: Colors.white,
-            child: Text(
-              sub,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                fontStyle: FontStyle.italic,
-                color: Color(0xFF0A2885),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    if (type == 2) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [Color(0xFFFF9800), Color(0xFFE65100)],
-              ),
-            ),
-            child: const Text(
-              'ZEE',
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          const Text(
-            'TV ',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFFFF6D00),
-            ),
-          ),
-          const Text(
-            'HD',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: Colors.white38,
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(
-          Icons.filter_vintage_rounded,
-          color: Color(0xFFE91E63),
-          size: 18,
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'colors ',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFFAD1457),
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: const Text(
-                'HD',
-                style: TextStyle(
-                  fontSize: 8,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 
   Widget _buildVideosRow() {
     return ref
@@ -2238,233 +1882,13 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   }
 
   // DATABASE-BACKED VOICE & TEXT SEARCH
-  String _normalizeSearchText(String value) {
-    return value
-        .toLowerCase()
-        .replaceAll(
-          RegExp(r'\b(open|play|watch|show)\b', caseSensitive: false),
-          '',
-        )
-        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
-  }
-
-  Future<void> _startVoiceSearch() async {
-    if (_isListening) {
-      await _speech.stop();
-      if (mounted) setState(() => _isListening = false);
-      return;
-    }
-
-    try {
-      final available = await _speech.initialize(
-        onStatus: (status) {
-          if (!mounted) return;
-          setState(() => _isListening = status == 'listening');
-        },
-        onError: (_) {
-          if (mounted) setState(() => _isListening = false);
-        },
-        options: [SpeechToText.androidNoBluetooth],
-      );
-
-      if (!mounted) return;
-      setState(() => _speechAvailable = available);
-
-      if (!available) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Voice search unavailable. You can still type to search.',
-            ),
-          ),
-        );
-        return;
-      }
-
-      await _speech.listen(
-        onResult: (result) {
-          if (!mounted) return;
-          final words = result.recognizedWords;
-          _searchController.value = TextEditingValue(
-            text: words,
-            selection: TextSelection.collapsed(offset: words.length),
-          );
-          setState(() => _searchQuery = words);
-          if (result.finalResult && words.trim().isNotEmpty) {
-            _playExactVoiceMatch(words);
-          }
-        },
-        listenOptions: SpeechListenOptions(
-          partialResults: true,
-          listenMode: ListenMode.confirmation,
-          cancelOnError: true,
-          listenFor: const Duration(seconds: 15),
-          pauseFor: const Duration(seconds: 3),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isListening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Voice search failed. Please type your search.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _playExactVoiceMatch(String query) async {
-    try {
-      final normalized = _normalizeSearchText(query);
-      if (normalized.isEmpty) return;
-
-      final channels = await ref.read(channelsProvider.future);
-      final media = await ref.read(localMediaFilesProvider.future);
-
-      final channelMatches = channels.where((channel) {
-        return _normalizeSearchText(channel.name) == normalized ||
-            channel.channelNumber.toString() == normalized;
-      }).toList();
-
-      final mediaMatches = media.where((video) {
-        final name = video.fileName.replaceFirst(RegExp(r'\.[^.]+$'), '');
-        return _normalizeSearchText(video.fileName) == normalized ||
-            _normalizeSearchText(name) == normalized;
-      }).toList();
-
-      if (channelMatches.length + mediaMatches.length != 1) return;
-
-      if (channelMatches.length == 1) {
-        _openSearchChannel(channelMatches.single);
-      } else {
-        await _openSearchMedia(mediaMatches.single);
-      }
-    } catch (_) {
-      // Keep the recognized text visible; the user can select a result.
-    }
-  }
-
-  void _openSearchChannel(Channel channel) {
-    if (!mounted) return;
-    if (_isListening) unawaited(_speech.stop());
-    setState(() {
-      _showSearchModal = false;
-      _isListening = false;
-      _searchInitialChannelId = channel.id;
-      _subScreen = 'LIVE TV';
-    });
-  }
-
-  Future<void> _openSearchMedia(MediaFile video) async {
-    if (!mounted) return;
-    if (!await File(video.filePath).exists()) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This video file is no longer available.'),
-        ),
-      );
-      return;
-    }
-    if (_isListening) await _speech.stop();
-    if (!mounted) return;
-    setState(() {
-      _showSearchModal = false;
-      _isListening = false;
-    });
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => LocalMediaPlayerScreen(video: video),
-      ),
-    );
-  }
-
-  List<FileSystemEntity> _searchFileHubFiles(String q) {
-    if (q.isEmpty) return const [];
-    final out = <FileSystemEntity>[];
-    final root = Directory('/storage/emulated/0').existsSync()
-        ? '/storage/emulated/0'
-        : Directory.current.path;
-    for (final sub in ['Download', 'Movies', 'Music', 'Documents', 'DCIM']) {
-      final d = Directory('$root/$sub');
-      if (!d.existsSync()) continue;
-      try {
-        for (final ent in d.listSync(recursive: true, followLinks: false)) {
-          final name = ent.path.split('/').last;
-          if (!name.startsWith('.') && _normalizeSearchText(name).contains(q)) {
-            out.add(ent);
-            if (out.length >= 25) return out;
-          }
-        }
-      } catch (_) {}
-    }
-    return out;
-  }
 
 
-  Widget _buildReactiveGlobalThemeLayer(Color fallbackColor) {
-    final db = ref.watch(appDatabaseProvider);
-    return StreamBuilder<List<AppSetting>>(
-      stream: db.select(db.appSettings).watch(),
-      builder: (context, snap) {
-        String themeVal = 'Orixon Default';
-        final rows = snap.data;
-        if (rows != null) {
-          for (final r in rows) {
-            if (r.key == 'Display & Interface::App Theme') {
-              themeVal = r.value;
-              break;
-            } else if (r.key == 'Display & Interface::Home Screen Wallpaper' &&
-                themeVal == 'Orixon Default') {
-              themeVal = r.value;
-            }
-          }
-        }
-        if (themeVal.startsWith('Custom Photo::')) {
-          final photoPath = themeVal.substring('Custom Photo::'.length).trim();
-          final file = File(photoPath);
-          if (file.existsSync()) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.file(file, width: double.infinity, height: double.infinity, fit: BoxFit.fill, gaplessPlayback: true),
-                Container(color: const Color(0xFF03060E).withValues(alpha: 0.48)),
-              ],
-            );
-          }
-        }
-        if (themeVal == 'Minimal OLED Pitch') {
-          return Container(color: Colors.black);
-        }
-        List<Color> gradColors;
-        if (themeVal == 'Cosmic Nebula') {
-          gradColors = const [Color(0xFF28104E), Color(0xFF12072B), Color(0xFF05030A)];
-        } else if (themeVal == 'Cyberpunk Grid') {
-          gradColors = const [Color(0xFF073649), Color(0xFF240B36), Color(0xFF040711)];
-        } else if (themeVal == 'Aurora Borealis') {
-          gradColors = const [Color(0xFF063B33), Color(0xFF082233), Color(0xFF030810)];
-        } else if (themeVal == 'Deep Ocean') {
-          gradColors = const [Color(0xFF062C54), Color(0xFF041830), Color(0xFF020710)];
-        } else {
-          // Orixon Default
-          return RepaintBoundary(
-            child: CustomPaint(painter: _OsBackgroundPainter(fallbackColor)),
-          );
-        }
-        return Container(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(0.25, -0.45),
-              radius: 1.35,
-              colors: gradColors,
-            ),
-          ),
-        );
-      },
-    );
-  }
+
+
+
+
+
 
   Widget _buildSearchModal() {
     final db = ref.watch(appDatabaseProvider);
@@ -2751,61 +2175,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildStateMessage(
-    IconData icon,
-    String title,
-    String sub,
-    VoidCallback onRetry,
-  ) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: OsTokens.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 42, color: OsTokens.cyan),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              sub,
-              style: const TextStyle(fontSize: 12.5, color: OsTokens.textSoft),
-            ),
-            const SizedBox(height: 14),
-            _OsFocus(
-              autofocus: true,
-              onTap: onRetry,
-              builder: (_, f) => Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: f ? OsTokens.cyan : Colors.white12,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Restore',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: f ? Colors.black : Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _buildRoutedScreen(String title) {
     switch (title) {
