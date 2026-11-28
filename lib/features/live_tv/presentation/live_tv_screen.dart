@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 import '../domain/constants/live_tv_categories.dart';
 import 'widgets/live_tv_player.dart';
 
@@ -17,11 +18,13 @@ class LiveTvScreen extends ConsumerStatefulWidget {
     required this.database,
     this.enablePlayback = true,
     this.initialChannelId,
+    this.onBack,
   });
 
   final AppDatabase database;
   final bool enablePlayback;
   final int? initialChannelId;
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<LiveTvScreen> createState() => _LiveTvScreenState();
@@ -343,10 +346,18 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
 
   Widget _searchPanel() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
       color: const Color(0xFF101A2A),
       alignment: Alignment.center,
-      child: TextField(
+      child: Row(
+        children: [
+          OrixonLogoBackButton(
+            onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+            size: 30,
+          ),
+          SizedBox(width: MediaQuery.sizeOf(context).width >= 700 ? 46 : 6),
+          Expanded(
+            child: TextField(
         key: const ValueKey('channel-search-field'),
         controller: _searchController,
         onTap: _registerActivity,
@@ -382,7 +393,9 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
             borderRadius: BorderRadius.circular(7),
             borderSide: BorderSide.none,
           ),
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
