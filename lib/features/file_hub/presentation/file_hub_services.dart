@@ -141,6 +141,14 @@ class PureDartZipEngine {
   }
 
   static Future<int> extractZip(File zipFile, Directory targetDir) async {
+    const maxArchiveBytes = 128 * 1024 * 1024;
+    const maxEntries = 1000;
+    const maxEntryBytes = 64 * 1024 * 1024;
+    const maxTotalExtractedBytes = 256 * 1024 * 1024;
+    final archiveLength = await zipFile.length();
+    if (archiveLength <= 0 || archiveLength > maxArchiveBytes) {
+      throw const FormatException('ZIP archive exceeds the 128 MB safety limit.');
+    }
     final bytes = await zipFile.readAsBytes();
     final data = ByteData.sublistView(bytes);
     if (!targetDir.existsSync()) targetDir.createSync(recursive: true);
@@ -158,9 +166,13 @@ class PureDartZipEngine {
     }
 
     final totalEntries = data.getUint16(eocdPos + 10, Endian.little);
+    if (totalEntries > maxEntries) {
+      throw const FormatException('ZIP archive contains too many entries.');
+    }
     var cdPos = data.getUint32(eocdPos + 16, Endian.little);
     final rawInflate = ZLibDecoder(raw: true);
     int extracted = 0;
+    var totalUncompressedBytes = 0;
 
     for (var idx = 0; idx < totalEntries; idx++) {
       if (cdPos < 0 || cdPos + 46 > bytes.length ||
@@ -170,6 +182,7 @@ class PureDartZipEngine {
       final madeBy = data.getUint16(cdPos + 4, Endian.little);
       final method = data.getUint16(cdPos + 10, Endian.little);
       final compSize = data.getUint32(cdPos + 20, Endian.little);
+      final uncompressedSize = data.getUint32(cdPos + 24, Endian.little);
       final nameLen = data.getUint16(cdPos + 28, Endian.little);
       final extraLen = data.getUint16(cdPos + 30, Endian.little);
       final commentLen = data.getUint16(cdPos + 32, Endian.little);
@@ -204,6 +217,12 @@ class PureDartZipEngine {
         continue;
       }
 
+      if (uncompressedSize > maxEntryBytes ||
+          totalUncompressedBytes + uncompressedSize > maxTotalExtractedBytes ||
+          (uncompressedSize > 0 && compSize == 0) ||
+          (compSize > 0 && uncompressedSize > compSize * 200)) {
+        throw const FormatException('ZIP entry exceeds extraction safety limits.');
+      }
       if (localHeaderOffset + 30 > bytes.length ||
           data.getUint32(localHeaderOffset, Endian.little) != 0x04034b50) {
         throw const FormatException('Invalid ZIP local file header.');
@@ -226,6 +245,10 @@ class PureDartZipEngine {
         continue;
       }
 
+      if (outBytes.length != uncompressedSize) {
+        throw const FormatException('ZIP entry size does not match its directory record.');
+      }
+      totalUncompressedBytes += outBytes.length;
       final outFile = File(destination);
       if (FileSystemEntity.typeSync(destination, followLinks: false) ==
           FileSystemEntityType.link) {
