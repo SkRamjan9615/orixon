@@ -231,8 +231,12 @@ class PureDartZipEngine {
         throw const FormatException('Truncated ZIP central directory.');
       }
 
+      final centralName = bytes.sublist(
+        cdPos + 46,
+        cdPos + 46 + nameLen,
+      );
       final entryName = utf8.decode(
-        bytes.sublist(cdPos + 46, cdPos + 46 + nameLen),
+        centralName,
         allowMalformed: false,
       );
       cdPos = entryEnd;
@@ -271,10 +275,6 @@ class PureDartZipEngine {
       final lfhExtraLen = data.getUint16(localHeaderOffset + 28, Endian.little);
       final localNameStart = localHeaderOffset + 30;
       final localNameEnd = localNameStart + lfhNameLen;
-      final centralName = bytes.sublist(
-        cdPos - (extraLen + commentLen + 46 + nameLen),
-        cdPos - (extraLen + commentLen + 46),
-      );
       if (localFlags != centralFlags ||
           localMethod != method ||
           localNameEnd > bytes.length ||
