@@ -86,11 +86,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
 
   Future<void> _playSoftStartupChime() async {
     try {
-      if (Platform.isAndroid) {
-        const sysCh = MethodChannel('com.example.orixon/system_tools');
-        unawaited(sysCh.invokeMethod('setStartupVolume75'));
-      }
-      final tmpFile = File('${Directory.systemTemp.path}/orixon_startup_chime_75.wav');
+      final tmpFile = File('${Directory.systemTemp.path}/orixon_startup_chime.wav');
       if (!tmpFile.existsSync()) {
         const sampleRate = 22050;
         const durationSec = 1.45;
