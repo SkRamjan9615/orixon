@@ -567,7 +567,6 @@ class _FileHubScreenState extends State<FileHubScreen> {
 
     if (!mounted) return;
     final completedShareUrl = shareUrl;
-    if (completedShareUrl == null) return;
     await Clipboard.setData(ClipboardData(text: completedShareUrl));
     if (!mounted) return;
     await showDialog<void>(
