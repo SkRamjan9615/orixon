@@ -2214,7 +2214,7 @@ class _OsFocus extends StatefulWidget {
     required this.builder,
     required this.onTap,
     this.onFocus,
-    this.scale = 1.03,
+    this.scale = 1.035,
     this.autofocus = false,
   });
 
@@ -2248,7 +2248,7 @@ class _OsFocusState extends State<_OsFocus> {
         onTap: widget.onTap,
         child: AnimatedScale(
           scale: active ? widget.scale : 1.0,
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 220),
           child: widget.builder(context, active),
         ),
       ),
