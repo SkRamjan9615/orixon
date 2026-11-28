@@ -75,7 +75,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
   String _searchQuery = '';
   bool _gridView = false;
   bool _showHidden = false;
-  bool _hasAllFilesAccess = true;
+  bool _hasAllFilesAccess = false;
   bool _isLoading = true;
 
   List<_StorageVolumeInfo> _volumes = [];
@@ -85,12 +85,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
   bool _clipboardIsCut = false;
 
   HttpServer? _httpShareServer;
-  ServerSocket? _ftpServer;
   RawDatagramSocket? _lanRadarSocket;
   Timer? _lanBroadcastTimer;
   String _localIp = '127.0.0.1';
   final int _httpPort = 8888;
-  final int _ftpPort = 2121;
   bool _httpShareRunning = false;
   bool _shareHubEnabled = true;
   Timer? _shareAutoStopTimer;
@@ -127,7 +125,6 @@ class _FileHubScreenState extends State<FileHubScreen> {
     _lanBroadcastTimer?.cancel();
     _lanRadarSocket?.close();
     _httpShareServer?.close(force: true);
-    _ftpServer?.close();
     _shareAutoStopTimer?.cancel();
     super.dispose();
   }
@@ -202,8 +199,28 @@ class _FileHubScreenState extends State<FileHubScreen> {
       } catch (_) {}
     }
     if (_volumes.isEmpty) {
-      final p0 = Directory('/storage/emulated/0').existsSync() ? '/storage/emulated/0' : Directory.current.path;
-      _volumes = [_StorageVolumeInfo(name: 'Internal Storage', path: p0, totalBytes: 64 << 30, freeBytes: 24 << 30)];
+      final p0 = Directory('/storage/emulated/0').existsSync()
+          ? '/storage/emulated/0'
+          : Directory.current.path;
+      var totalBytes = 0;
+      var freeBytes = 0;
+      if (Platform.isAndroid) {
+        try {
+          final stats = await _sysChannel.invokeMethod<Map<dynamic, dynamic>>(
+            'getRealStorageStats',
+          );
+          totalBytes = (stats?['totalBytes'] as num?)?.toInt() ?? 0;
+          freeBytes = (stats?['availableBytes'] as num?)?.toInt() ?? 0;
+        } catch (_) {}
+      }
+      _volumes = [
+        _StorageVolumeInfo(
+          name: 'Internal Storage',
+          path: p0,
+          totalBytes: totalBytes,
+          freeBytes: freeBytes,
+        ),
+      ];
     }
     if (!Directory(_currentPath).existsSync()) _currentPath = _volumes.first.path;
   }
@@ -211,8 +228,11 @@ class _FileHubScreenState extends State<FileHubScreen> {
   Future<void> _requestFullStoragePermission() async {
     if (!Platform.isAndroid) return;
     try {
-      await _sysChannel.invokeMethod('requestAllFilesPermission');
-      await Future<void>.delayed(const Duration(seconds: 1));
+      await _sysChannel.invokeMethod<bool>(
+        'requestModulePermission',
+        {'module': 'file'},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
       await _checkStorageAccessAndVolumes();
       await _loadEntries();
     } catch (_) {}
@@ -840,6 +860,16 @@ class _FileHubScreenState extends State<FileHubScreen> {
       return;
     }
     try {
+      if (Platform.isAndroid) {
+        final granted = await _sysChannel.invokeMethod<bool>(
+          'requestModulePermission',
+          {'module': 'share'},
+        );
+        if (granted != true) {
+          _showSnack('Nearby Wi-Fi permission is required to start Share Hub.');
+          return;
+        }
+      }
       await _detectLocalIp();
       final token = _newShareToken();
       final server = await HttpServer.bind(InternetAddress.anyIPv4, _httpPort, shared: true);
