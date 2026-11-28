@@ -133,7 +133,7 @@ class PureDartZipEngine {
         normalizedName.split('/').contains('..')) {
       throw const FormatException('ZIP entry escapes extraction directory.');
     }
-    final destination = p.normalize(p.join(rootPath, ...normalizedName.split('/')));
+    final destination = p.normalize(p.joinAll([rootPath, ...normalizedName.split('/')]));
     if (!p.isWithin(rootPath, destination)) {
       throw const FormatException('ZIP entry escapes extraction directory.');
     }
