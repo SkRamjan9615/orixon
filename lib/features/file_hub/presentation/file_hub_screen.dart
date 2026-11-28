@@ -454,7 +454,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
             SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Global Cloud Share (Send & Receive)',
+                'Cloud Relay (Send & Receive)',
                 style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800),
               ),
             ),
@@ -1164,7 +1164,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
             _shareCard(
               icon: Icons.public_rounded,
               title: 'Cloud Relay (Send & Receive)',
-              subtitle: 'Pick or use selected file to create a direct browser download link across any network',
+              subtitle: 'Uploads to third-party Filebin. Anyone with the link/token can download; do not share confidential files.',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: const Color(0xFF38BDF8),
               active: true,
