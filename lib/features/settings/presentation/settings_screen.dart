@@ -183,6 +183,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ],
     'System & Advanced': [
       _Setting(
+        'Workspace Preset',
+        options: ['All-in-One', 'TV', 'Media Hub', 'File Hub', 'WebX'],
+        icon: Icons.dashboard_customize_rounded,
+      ),
+      _Setting('TV module', icon: Icons.live_tv_rounded),
+      _Setting('Media Hub module', icon: Icons.movie_creation_outlined),
+      _Setting('File Hub module', icon: Icons.folder_copy_rounded),
+      _Setting('Share Hub module', icon: Icons.qr_code_rounded),
+      _Setting('WebX module', icon: Icons.public_rounded),
+      _Setting('Double-Back to Exit', icon: Icons.exit_to_app_rounded),
+      _Setting(
         'Network caching value',
         options: [
           '1500 ms (Recommended)',
@@ -295,7 +306,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           item.title == 'Show seen video marker' ||
           item.title == 'Auto load subtitles' ||
           item.title == 'Auto rescan' ||
-          item.title == 'Playback history';
+          item.title == 'Playback history' ||
+          item.title.endsWith(' module');
     }
     return raw == 'true';
   }
@@ -577,6 +589,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
       }
       await _save(section, item, picked);
+      if (item.title == 'Workspace Preset') {
+        await _applyWorkspacePreset(picked);
+      }
+    }
+  }
+
+  Future<void> _applyWorkspacePreset(String preset) async {
+    const presets = <String, Set<String>>{
+      'All-in-One': {'TV module', 'Media Hub module', 'File Hub module', 'Share Hub module', 'WebX module'},
+      'TV': {'TV module'},
+      'Media Hub': {'Media Hub module'},
+      'File Hub': {'File Hub module', 'Share Hub module'},
+      'WebX': {'WebX module'},
+    };
+    final enabled = presets[preset];
+    if (enabled == null) return;
+    final modules = const [
+      'TV module',
+      'Media Hub module',
+      'File Hub module',
+      'Share Hub module',
+      'WebX module',
+    ];
+    final batch = <AppSettingsCompanion>[];
+    for (final module in modules) {
+      final value = enabled.contains(module);
+      _values[_key('System & Advanced', module)] = value.toString();
+      batch.add(AppSettingsCompanion.insert(
+        key: _key('System & Advanced', module),
+        value: value.toString(),
+        category: 'System & Advanced',
+      ));
+    }
+    await widget.database.batch((b) {
+      for (final row in batch) {
+        b.insert(
+          widget.database.appSettings,
+          row,
+          mode: InsertMode.insertOrReplace,
+        );
+      }
+    });
+    if (mounted) {
+      setState(() {});
+      _showToast('$preset workspace enabled');
     }
   }
 
