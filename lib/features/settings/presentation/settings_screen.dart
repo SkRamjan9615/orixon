@@ -886,7 +886,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Official Open-Source Cross-Platform Media Center & Smart TV OS.',
+                        'Official Open-Source Digital Entertainment Platform.',
                         style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
                       ),
                     ],
@@ -925,7 +925,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'ORIXON is strictly a general-purpose media player, playlist organizer, and OS launcher interface. ORIXON does NOT provide, host, bundle, or distribute any TV channels, M3U playlists, or copyrighted video content.',
+                  'ORIXON is strictly a general-purpose media player, playlist organizer, and launcher interface. ORIXON does NOT provide, host, bundle, or distribute any TV channels, M3U playlists, or copyrighted video content.',
                   style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.45),
                 ),
               ],
