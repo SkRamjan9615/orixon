@@ -175,6 +175,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Setting('Playback history', icon: Icons.history_rounded),
       _Setting('Incognito mode', icon: Icons.visibility_off_outlined),
       _Setting(
+        'WebX Search Engine',
+        options: ['DuckDuckGo', 'Google', 'Brave Search', 'Startpage', 'Bing'],
+        icon: Icons.search_rounded,
+      ),
+      _Setting('Share Hub 15m Auto-Stop', icon: Icons.timer_outlined),
+      _Setting(
         'Clear playback history',
         isAction: true,
         isDestructive: true,
@@ -282,6 +288,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               category: section,
             ),
           );
+      if (setting.title == 'Android TV interface') {
+        await _sysChannel.invokeMethod('setTvInterfaceMode', {
+          'enabled': value == 'true',
+        });
+      }
       if (setting.title == 'App Theme') {
         await widget.database
             .into(widget.database.appSettings)
@@ -307,7 +318,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           item.title == 'Auto load subtitles' ||
           item.title == 'Auto rescan' ||
           item.title == 'Playback history' ||
-          item.title.endsWith(' module');
+          item.title.endsWith(' module') ||
+          item.title == 'Share Hub 15m Auto-Stop';
     }
     return raw == 'true';
   }
