@@ -57,7 +57,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     'Share Hub module': true,
     'WebX module': true,
   };
-  bool _doubleBackToExit = false;
+  bool _doubleBackToExit = true;
   DateTime? _lastBackPressedAt;
 
   Future<void> _loadWorkspaceSettings() async {
@@ -71,7 +71,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
               values['System & Advanced::$module'] != 'false';
         }
         _doubleBackToExit =
-            values['System & Advanced::Double-Back to Exit'] == 'true';
+            values['System & Advanced::Double-Back to Exit'] != 'false';
       });
     } catch (_) {}
   }
@@ -289,11 +289,9 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     _loadWorkspaceSettings();
     _startNetflixStyleIntro();
     _syncTvInterfaceSetting();
-    _syncTvInterfaceMode();
     _networkTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _refreshNetworkStatus();
       _syncTvInterfaceSetting();
-      _syncTvInterfaceMode();
     });
     _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() => _now = DateTime.now());
@@ -318,32 +316,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     super.dispose();
   }
 
-  Future<void> _syncTvInterfaceMode() async {
-    try {
-      final rows = await widget.database
-          .select(widget.database.appSettings)
-          .get();
-      final map = {for (final r in rows) r.key: r.value};
-      final raw =
-          map['Display & Interface::Android TV interface'] ??
-          map['Interface::Android TV interface'];
-      final forceTv = raw == null ? false : raw == 'true';
-      if (forceTv) {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      } else {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      }
-    } catch (_) {}
-  }
-
   bool _forceTvInterface = false;
 
   Future<void> _syncTvInterfaceSetting() async {
@@ -358,19 +330,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       final enabled = raw == null ? false : raw == 'true';
       if (mounted && _forceTvInterface != enabled) {
         setState(() => _forceTvInterface = enabled);
-      }
-      if (enabled) {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      } else {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
       }
     } catch (_) {}
   }
