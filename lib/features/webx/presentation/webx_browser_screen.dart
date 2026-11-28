@@ -259,7 +259,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
         .trim();
     final cleanName = baseName.isEmpty || baseName == '.' || baseName == '..'
         ? 'download.bin'
-        : baseName.substring(0, baseName.length.clamp(0, 180));
+        : (baseName.length > 180 ? baseName.substring(0, 180) : baseName);
     var savePath = p.join(folder, cleanName);
     var suffix = 1;
     while (await File(savePath).exists()) {
