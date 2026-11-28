@@ -122,8 +122,8 @@ class PureDartZipEngine {
     // drive prefixes, backslashes and traversal before joining with the root.
     if (entryName.isEmpty ||
         entryName.startsWith('/') ||
-        entryName.startsWith(r'\\') ||
-        entryName.contains(r'\\') ||
+        entryName.startsWith('\\\\') ||
+        entryName.contains('\\\\') ||
         RegExp(r'^[a-zA-Z]:').hasMatch(entryName)) {
       throw const FormatException('Unsafe ZIP entry path.');
     }
@@ -228,6 +228,10 @@ class PureDartZipEngine {
       }
 
       final outFile = File(destination);
+      if (FileSystemEntity.typeSync(destination, followLinks: false) ==
+          FileSystemEntityType.link) {
+        throw const FormatException('ZIP extraction will not overwrite symbolic links.');
+      }
       outFile.parent.createSync(recursive: true);
       final resolvedParent = await outFile.parent.resolveSymbolicLinks();
       if (!p.isWithin(rootPath, resolvedParent) && resolvedParent != rootPath) {
