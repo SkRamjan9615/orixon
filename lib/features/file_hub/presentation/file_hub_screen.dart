@@ -1134,8 +1134,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
               icon: Icons.language_rounded,
               title: 'Wi-Fi Web Portal (Send & Receive)',
               subtitle: _httpShareRunning
-                  ? 'Open http://$_localIp:$_httpPort on any browser to send or receive files'
-                  : 'Start instant local web server for browser upload & download',
+                  ? 'Open http://$_localIp:$_httpPort/?token=$_httpShareToken on your Wi-Fi browser'
+                  : 'Start protected local web server for browser upload & download',
               badge: _httpShareRunning ? 'ACTIVE • :$_httpPort' : 'TAP TO START',
               color: const Color(0xFF34D399),
               active: _httpShareRunning,
