@@ -506,7 +506,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
         p.join(p.dirname(zipFile.path), p.basenameWithoutExtension(zipFile.path)),
       );
     } else {
-      final path = await FilePicker.platform.getDirectoryPath(
+      final path = await FilePicker.getDirectoryPath(
         dialogTitle: 'Choose ZIP extraction destination',
       );
       if (path != null) target = Directory(path);
@@ -525,7 +525,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
         title: const Text('Extracting Archive'),
         content: ValueListenableBuilder<double>(
           valueListenable: progress,
-          builder: (_, value, __) => Column(
+          builder: (_, value, _) => Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -711,7 +711,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
       await for (final entity in root.list(recursive: true, followLinks: false)) {
         if (entity is! File ||
             FileSystemEntity.typeSync(entity.path, followLinks: false) !=
-                FileSystemEntityType.file) continue;
+                FileSystemEntityType.file) {
+          continue;
+        }
         scanned++;
         if (scanned > 5000) break;
         final size = await entity.length();
@@ -739,6 +741,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
       for (final group in groups) {
         groupSizes.add(await group.first.length());
       }
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -2074,37 +2077,4 @@ class _FileHubScreenState extends State<FileHubScreen> {
       ),
     );
   }
-}
-
-class _OrixonBrandLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width * 0.40;
-    final stroke = size.width * 0.17;
-    final rect = Rect.fromCircle(center: c, radius: r);
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..shader = const SweepGradient(
-        colors: [
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
-          Color(0xFFF8FAFC),
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
-          Color(0xFF0284C7),
-        ],
-      ).createShader(rect);
-    canvas.drawArc(rect, 0, 6.283185, false, ringPaint);
-    final xr = r * 0.44;
-    final xPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.88)
-      ..strokeWidth = (size.width * 0.05).clamp(1.2, 2.5)
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(c + Offset(-xr, -xr), c + Offset(xr, xr), xPaint);
-    canvas.drawLine(c + Offset(xr, -xr), c + Offset(-xr, xr), xPaint);
-  }
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
