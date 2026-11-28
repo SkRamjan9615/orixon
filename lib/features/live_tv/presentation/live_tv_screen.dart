@@ -32,7 +32,6 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
   int? selectedChannelId;
   int _lastZapDirection = 1;
   bool _showFavoritesOnly = false;
-  bool _isSearchVisible = false;
   BoxFit _videoFit = BoxFit.contain;
   bool _panelsVisible = true;
   int _controlsRevision = 0;
@@ -990,8 +989,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
         selectedCategoryId = null;
         _showFavoritesOnly = false;
         _searchController.clear();
-        _isSearchVisible = false;
-      }
+        }
     });
   }
 
