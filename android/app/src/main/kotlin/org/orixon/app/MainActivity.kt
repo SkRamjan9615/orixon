@@ -1033,7 +1033,7 @@ class OrixonWebxPlatformView(
             }
         }
 
-        webView.loadUrl(initialUrl)
+        loadUrl(initialUrl)
     }
 
     fun loadUrl(url: String) {
