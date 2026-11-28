@@ -87,7 +87,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             for (f in candidates) {
                 if (f != null && f.exists()) {
                     val db = SQLiteDatabase.openDatabase(f.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-                    val c = db.rawQuery("SELECT value FROM app_settings WHERE key IN ('Android TV interface', 'tv_interface_mode') LIMIT 1", null)
+                    val c = db.rawQuery("SELECT value FROM app_settings WHERE key IN ('Android TV interface', 'tv_interface_mode', 'Display & Interface::Android TV interface') LIMIT 1", null)
                     var res = false
                     if (c.moveToFirst()) {
                         val v = c.getString(0)?.trim()?.lowercase() ?: "false"
