@@ -242,6 +242,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _selected = 0;
   bool _loading = true;
   Map<String, String> _values = {};
+  final TextEditingController _settingsSearchController =
+      TextEditingController();
 
   @override
   void initState() {
@@ -252,6 +254,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _loadSettings();
     _silentCheckUpdateStatus();
+  }
+
+  @override
+  void dispose() {
+    _settingsSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSettings() async {
@@ -1410,6 +1418,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _openSettingsSearch() async {
+    var query = '';
+    _settingsSearchController.clear();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final matches = _settings.entries.expand((entry) {
+            return entry.value
+                .where((setting) =>
+                    setting.title.toLowerCase().contains(query.toLowerCase()))
+                .map((setting) => (section: entry.key, setting: setting));
+          }).toList(growable: false);
+          return AlertDialog(
+            backgroundColor: const Color(0xFF080D18),
+            title: const Text('Find a Setting'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _settingsSearchController,
+                    autofocus: true,
+                    onChanged: (value) => setDialogState(() => query = value.trim()),
+                    decoration: const InputDecoration(
+                      hintText: 'Search settings...',
+                      prefixIcon: Icon(Icons.search_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: matches.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No matching settings',
+                              style: TextStyle(color: Colors.white60),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: matches.length,
+                            itemBuilder: (_, index) {
+                              final match = matches[index];
+                              return ListTile(
+                                dense: true,
+                                title: Text(match.setting.title),
+                                subtitle: Text(match.section),
+                                onTap: () {
+                                  final categoryIndex = _categories.indexWhere(
+                                    (category) => category.$1 == match.section,
+                                  );
+                                  if (categoryIndex >= 0) {
+                                    setState(() => _selected = categoryIndex);
+                                  }
+                                  Navigator.of(dialogContext).pop();
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('CLOSE'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    _settingsSearchController.clear();
+  }
+
   Widget _buildTvCategoryRail() {
     return Container(
       color: const Color(0xFF050A14).withValues(alpha: 0.65),
@@ -1450,6 +1534,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       letterSpacing: 1.2,
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Find a setting',
+                  onPressed: _openSettingsSearch,
+                  icon: const Icon(Icons.search_rounded, color: _accent),
                 ),
               ],
             ),
@@ -1520,6 +1609,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 () => Navigator.of(context).maybePop(),
             size: 28,
           ),
+        ),
+        IconButton(
+          tooltip: 'Find a setting',
+          onPressed: _openSettingsSearch,
+          icon: const Icon(Icons.search_rounded, color: _accent),
         ),
         ...List.generate(_categories.length, (index) {
         final cat = _categories[index];
