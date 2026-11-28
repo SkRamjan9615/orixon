@@ -142,16 +142,19 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     if (now - lastGyroFlipMs < 350L) return
 
                     val sysAutoOn = isPhoneSystemAutoRotateEnabled()
-                    val twoDirectionMode = isTvInterfaceActive || !sysAutoOn
 
-                    val nextOrientation = if (twoDirectionMode) {
-                        when {
+                    val nextOrientation = when {
+                        isTvInterfaceActive -> when {
                             angle in 35..145 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                             angle in 215..325 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                             else -> lastAppliedGyroOrientation
                         }
-                    } else {
-                        when {
+                        !sysAutoOn -> when {
+                            angle >= 315 || angle <= 45 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            angle in 135..225 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                            else -> lastAppliedGyroOrientation
+                        }
+                        else -> when {
                             angle >= 325 || angle <= 35 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                             angle in 55..125 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                             angle in 145..215 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
@@ -191,18 +194,14 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private fun applyGyroBaselineMode() {
         if (isPlayerScreenLocked) return
         val sysAutoOn = isPhoneSystemAutoRotateEnabled()
-        val twoDirectionMode = isTvInterfaceActive || !sysAutoOn
-        if (twoDirectionMode) {
-            if (lastAppliedGyroOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE &&
-                lastAppliedGyroOrientation != ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE) {
-                lastAppliedGyroOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-            }
-        } else {
-            if (lastAppliedGyroOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-                lastAppliedGyroOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)
-            }
+        val desired = when {
+            isTvInterfaceActive -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            !sysAutoOn -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+        if (lastAppliedGyroOrientation != desired) {
+            lastAppliedGyroOrientation = desired
+            super.setRequestedOrientation(desired)
         }
     }
 
