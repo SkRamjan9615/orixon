@@ -932,7 +932,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     final binId = 'orx$shareCode';
     final targetUri = Uri.https('filebin.net', '/$binId/$rawName');
 
-    _showSnack('Uploading $rawName to Filebin...');
+    _showSnack('Uploading $rawName to external relay...');
     String? shareUrl;
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 30);
@@ -1067,7 +1067,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           autofocus: true,
           style: const TextStyle(color: Colors.white),
           decoration: const InputDecoration(
-            hintText: 'Paste Filebin link or secure code|filename',
+            hintText: 'Paste external HTTPS share link or secure code|filename',
             labelText: 'Share Link or Secure Code',
             border: OutlineInputBorder(),
           ),
@@ -1104,7 +1104,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
         uri.userInfo.isNotEmpty ||
         uri.pathSegments.length != 2 ||
         !RegExp(r'^orx[a-fA-F0-9]{48}$').hasMatch(uri.pathSegments.first)) {
-      _showSnack('Only valid ORIXON Filebin HTTPS share links are supported.');
+      _showSnack('Only valid external HTTPS share links are supported.');
       return;
     }
 
@@ -1224,7 +1224,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           {'module': 'share'},
         );
         if (granted != true) {
-          _showSnack('Nearby Wi-Fi permission is required to start Share Hub.');
+          _showSnack('Nearby-device permission is required to start Share Hub.');
           return;
         }
       }
@@ -1582,7 +1582,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
             _shareCard(
               icon: Icons.public_rounded,
               title: 'Cloud Relay (Send & Receive)',
-              subtitle: 'Uploads to third-party Filebin. Anyone with the link/token can download; do not share confidential files.',
+              subtitle: 'Uploads to an external hosting service. Anyone with the link/token may download; do not share confidential files.',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: const Color(0xFF38BDF8),
               active: true,
@@ -1591,8 +1591,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
             _shareCard(
               icon: Icons.cloud_download_rounded,
               title: 'Receive File by Link',
-              subtitle: 'Receive files from ORIXON Filebin links or secure share tokens',
-              badge: 'FILEBIN RELAY',
+              subtitle: 'Receive files from external HTTPS links or secure share tokens',
+              badge: 'EXTERNAL RELAY',
               color: const Color(0xFFA855F7),
               active: true,
               onTap: _receiveFileFromLinkDialog,
@@ -1600,7 +1600,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
             _shareCard(
               icon: Icons.wifi_tethering_rounded,
               title: 'Android Share Sheet',
-              subtitle: 'Share through Android-supported apps, Nearby Share or other available targets',
+              subtitle: 'Share through Android-supported apps and available device destinations',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: _cyan,
               active: true,
@@ -1864,7 +1864,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                       FilledButton.tonalIcon(
                         onPressed: () => _shareNative(_selectedPaths.toList()),
                         icon: const Icon(Icons.share_rounded, size: 15),
-                        label: const Text('Orixon Beam'),
+                        label: const Text('ORIXON SHARE'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => setState(() {
