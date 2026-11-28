@@ -8,14 +8,14 @@ import 'app/orixon_app.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorWidget.builder = (details) => Material(
-    color: const Color(0xFF080D18),
+    color: const Color(0xFF070B14),
     child: Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline_rounded, color: Color(0xFF20C6B7), size: 42),
+            const Icon(Icons.error_outline_rounded, color: Color(0xFF38BDF8), size: 42),
             const SizedBox(height: 14),
             const Text(
               'Something went wrong',
@@ -37,7 +37,6 @@ Future<void> main() async {
   );
   PaintingBinding.instance.imageCache.maximumSize = 150;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 80 << 20;
-  await SystemChrome.setPreferredOrientations(const []);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
