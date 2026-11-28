@@ -2,7 +2,6 @@ import '../../file_hub/presentation/file_hub_screen.dart';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' show Value;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +22,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   bool _isScanning = false;
   bool _isListView = false;
   int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Continue Watching
-  String _searchQuery = '';
+  final String _searchQuery = '';
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
 
   @override
