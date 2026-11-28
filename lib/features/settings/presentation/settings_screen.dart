@@ -274,22 +274,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         map['Display & Interface::App Theme'] =
             map['Display & Interface::Home Screen Wallpaper']!;
       }
-      const legacyOptionLabels = <String, String>{
-        'Audio & Subtitles::Digital audio output (passthrough)':
-            'Auto (Dolby Atmos / HDMI eARC)',
-        'System & Advanced::HTTP user agent': 'LibVLC Media Player',
-      };
-      for (final entry in legacyOptionLabels.entries) {
-        if (map[entry.key] == entry.value) {
-          map[entry.key] = entry.key.startsWith('Audio & Subtitles::')
-              ? 'Auto (Digital Surround / HDMI eARC)'
-              : 'Media Player Compatible';
-        }
-      }
-      if (map['System & Advanced::HTTP user agent'] ==
-          'Android TV Native (ExoPlayer)') {
-        map['System & Advanced::HTTP user agent'] = 'Android TV Native Player';
-      }
       setState(() {
         _values = map;
         _loading = false;
