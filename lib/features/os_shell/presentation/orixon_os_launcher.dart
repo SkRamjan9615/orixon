@@ -778,21 +778,33 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   Widget _buildTopBar(bool isWide, bool compact) {
     return Row(
       children: [
-        SizedBox(
-          width: isWide ? 32 : 26,
-          height: isWide ? 32 : 26,
-          child: CustomPaint(painter: _LogoPainter()),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          'ORIXON',
-          style: TextStyle(
-            fontSize: isWide ? (compact ? 21 : 26) : 20,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 3.5,
-            color: Colors.white,
-            shadows: const [
-              Shadow(color: Color(0xFF38BDF8), blurRadius: 16),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            _handleBack();
+          },
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: isWide ? 32 : 26,
+                height: isWide ? 32 : 26,
+                child: CustomPaint(painter: _LogoPainter()),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'ORIXON',
+                style: TextStyle(
+                  fontSize: isWide ? (compact ? 21 : 26) : 20,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 3.5,
+                  color: Colors.white,
+                  shadows: const [
+                    Shadow(color: Color(0xFF38BDF8), blurRadius: 16),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
