@@ -243,7 +243,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   bool _pipPlaying = true;
 
   Color _ambientColor = const Color(0xFF00A8E8);
-  String _statusText = 'ORIXON OS 4.5 • Adaptive TV, Phone & Desktop Engine';
+  String _statusText = 'ORIXON • Adaptive TV & Phone Experience';
 
   late Timer _clockTimer;
   late Timer _networkTimer;
@@ -598,7 +598,25 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                subChild,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.015, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: KeyedSubtree(
+                    key: ValueKey<String?>(_subScreen),
+                    child: subChild,
+                  ),
+                ),
                 if (_screensaverActive) _buildAmbientScreensaver(),
               ],
             ),
@@ -758,10 +776,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                 color: f ? OsTokens.cyan : Colors.white12,
                 borderRadius: BorderRadius.circular(18),
               ),
-              child: Icon(
-                Icons.arrow_back_rounded,
-                size: 16,
-                color: f ? Colors.black : Colors.white,
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CustomPaint(painter: _LogoPainter()),
               ),
             ),
           ),
@@ -785,30 +803,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             ],
           ),
         ),
-        if (isWide) ...[
-          const SizedBox(width: 14),
-          Container(height: 22, width: 1.2, color: Colors.white24),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Your World. Your Entertainment.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: compact ? 11.5 : 13.5,
-                    fontStyle: FontStyle.italic,
-                    color: OsTokens.textSoft,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ] else
-          const Spacer(),
+        const Spacer(),
 
         // Unified System Tray Pill (Search, Favorites, Notifications, Wi-Fi, Clock, Quick Settings)
         Container(
@@ -1388,7 +1383,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     }
 
     return _OsFocus(
-      scale: 1.045,
+      scale: 1.035,
       onFocus: () => _setAmbient(OsTokens.cyan, title),
       onTap: () => setState(() {
         _navIndex = 0;
