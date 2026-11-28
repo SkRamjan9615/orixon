@@ -92,7 +92,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
   final int _httpPort = 8888;
   final int _ftpPort = 2121;
   bool _httpShareRunning = false;
-  bool _ftpRunning = false;
+  bool _shareHubEnabled = true;
+  Timer? _shareAutoStopTimer;
   String? _httpShareToken;
   bool _lanRadarRunning = false;
   final Map<String, _LanPeer> _lanPeers = {};
@@ -127,8 +128,19 @@ class _FileHubScreenState extends State<FileHubScreen> {
     _lanRadarSocket?.close();
     _httpShareServer?.close(force: true);
     _ftpServer?.close();
+    _shareAutoStopTimer?.cancel();
     super.dispose();
   }
+
+  List<_FileSection> get _visibleSections => _FileSection.values.where((section) {
+    if (section == _FileSection.videos ||
+        section == _FileSection.audio ||
+        section == _FileSection.images) {
+      return false;
+    }
+    if (section == _FileSection.shareHub) return _shareHubEnabled;
+    return true;
+  }).toList(growable: false);
 
   Future<void> _initFileHub() async {
     setState(() => _isLoading = true);
@@ -144,13 +156,15 @@ class _FileHubScreenState extends State<FileHubScreen> {
     try {
       final rows = await db.select(db.appSettings).get();
       for (final r in rows) {
-        if (r.key.endsWith('Auto-start FTP Server') && r.value == 'true' && !_ftpRunning) {
-          unawaited(_toggleFtpServer(true));
-        } else if (r.key.endsWith('Auto-start Wi-Fi Share') && r.value == 'true' && !_httpShareRunning) {
-          unawaited(_toggleHttpShare(true));
+        if (r.key == 'System & Advanced::Share Hub module') {
+          _shareHubEnabled = r.value != 'false';
         } else if (r.key.endsWith('Show hidden files')) {
           _showHidden = r.value == 'true';
         }
+      }
+      if (!_shareHubEnabled && _activeSection == _FileSection.shareHub) {
+        _activeSection = _FileSection.explorer;
+        _selectedPaths.clear();
       }
     } catch (_) {}
   }
@@ -816,9 +830,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
 
   Future<void> _toggleHttpShare(bool enable) async {
     if (!enable) {
+      _shareAutoStopTimer?.cancel();
+      _shareAutoStopTimer = null;
       await _httpShareServer?.close(force: true);
       _httpShareServer = null;
       _httpShareToken = null;
+      if (_lanRadarRunning) await _toggleLanRadar(false);
       if (mounted) setState(() => _httpShareRunning = false);
       return;
     }
@@ -971,26 +988,36 @@ class _FileHubScreenState extends State<FileHubScreen> {
         }
       });
       if (mounted) setState(() => _httpShareRunning = true);
-      _showSnack('Wi-Fi Share active. Access token is embedded in the session page.');
+      var autoStop = true;
+      try {
+        final rows = await widget.database.select(widget.database.appSettings).get();
+        for (final row in rows) {
+          if (row.key == 'System & Advanced::Share Hub 15m Auto-Stop') {
+            autoStop = row.value != 'false';
+            break;
+          }
+        }
+      } catch (_) {}
+      _shareAutoStopTimer?.cancel();
+      if (autoStop) {
+        _shareAutoStopTimer = Timer(
+          const Duration(minutes: 15),
+          () => _toggleHttpShare(false),
+        );
+      }
+      _showSnack(
+        autoStop
+            ? 'Protected Wi-Fi Share started. It will stop automatically in 15 minutes.'
+            : 'Protected Wi-Fi Share started.',
+      );
     } catch (e) {
       _httpShareToken = null;
       _showSnack('Wi-Fi Share error: $e');
     }
   }
 
-  Future<void> _toggleFtpServer(bool enable) async {
-    if (!enable) {
-      await _ftpServer?.close();
-      _ftpServer = null;
-      if (mounted) setState(() => _ftpRunning = false);
-      return;
-    }
-    // FTP is intentionally disabled until authenticated sessions and strict
-    // root-confined path handling are implemented and covered by tests.
-    if (mounted) {
-      setState(() => _ftpRunning = false);
-      _showSnack('FTP is temporarily disabled for security. Use the protected Wi-Fi Web Portal.');
-    }
+  void _showFtpClientComingSoon() {
+    _showSnack('FTP Client is being implemented with encrypted FTPS support.');
   }
 
   Future<void> _toggleLanRadar(bool enable) async {
@@ -1083,10 +1110,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
           const SizedBox(height: 12),
           Expanded(
             child: ListView.separated(
-              itemCount: _FileSection.values.length,
+              itemCount: _visibleSections.length,
               separatorBuilder: (_, _) => const SizedBox(height: 6),
               itemBuilder: (context, idx) {
-                final sec = _FileSection.values[idx];
+                final sec = _visibleSections[idx];
                 final selected = _activeSection == sec;
                 return FocusableActionDetector(
                   onShowFocusHighlight: (_) {},
@@ -1217,14 +1244,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
             ),
             _shareCard(
               icon: Icons.dns_rounded,
-              title: 'Wireless FTP (Security Hold)',
-              subtitle: _ftpRunning
-                  ? 'FTP server active'
-                  : 'Temporarily disabled pending secure login and path isolation',
-              badge: _ftpRunning ? 'ONLINE • :$_ftpPort' : 'SECURITY HOLD',
+              title: 'FTP Client',
+              subtitle: 'Connect to an FTP / FTPS server to browse and transfer files',
+              badge: 'CLIENT',
               color: _gold,
-              active: _ftpRunning,
-              onTap: () => _toggleFtpServer(!_ftpRunning),
+              active: false,
+              onTap: _showFtpClientComingSoon,
             ),
           ],
         ),
