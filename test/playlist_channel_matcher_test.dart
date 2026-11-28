@@ -153,13 +153,13 @@ void main() {
       expect(result, {0: 10});
     });
 
-    test('returns no match for an ID not present in existing channels', () {
+    test('falls back to exact URL when the incoming tvg-id has changed', () {
       final result = matcher.match(
         incoming: [incoming('A', 'https://a.example/live', tvgId: 'new-id')],
         existing: [existing(10, 'https://a.example/live', tvgId: 'old-id')],
       );
 
-      expect(result, isEmpty);
+      expect(result, {0: 10});
     });
   });
 }
