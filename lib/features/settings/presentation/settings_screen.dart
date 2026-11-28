@@ -133,7 +133,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'Audio & Subtitles': [
       _Setting(
         'Digital audio output (passthrough)',
-        options: ['Auto (Dolby Atmos / HDMI eARC)', 'PCM Stereo', 'Disabled'],
+        options: ['Auto (Digital Surround / HDMI eARC)', 'PCM Stereo', 'Disabled'],
         icon: Icons.speaker_group_rounded,
       ),
       _Setting(
@@ -216,8 +216,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         options: [
           'Auto',
           'Orixon',
-          'LibVLC Media Player',
-          'Android TV Native (ExoPlayer)',
+          'Media Player Compatible',
+          'Android TV Native Player',
           'Smart TV OTT Client',
           'Mozilla/5.0 Web Client',
           'FFmpeg Stream Engine (Lavf)',
@@ -273,6 +273,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           map.containsKey('Display & Interface::Home Screen Wallpaper')) {
         map['Display & Interface::App Theme'] =
             map['Display & Interface::Home Screen Wallpaper']!;
+      }
+      const legacyOptionLabels = <String, String>{
+        'Audio & Subtitles::Digital audio output (passthrough)':
+            'Auto (Dolby Atmos / HDMI eARC)',
+        'System & Advanced::HTTP user agent': 'LibVLC Media Player',
+      };
+      for (final entry in legacyOptionLabels.entries) {
+        if (map[entry.key] == entry.value) {
+          map[entry.key] = entry.key.startsWith('Audio & Subtitles::')
+              ? 'Auto (Digital Surround / HDMI eARC)'
+              : 'Media Player Compatible';
+        }
+      }
+      if (map['System & Advanced::HTTP user agent'] ==
+          'Android TV Native (ExoPlayer)') {
+        map['System & Advanced::HTTP user agent'] = 'Android TV Native Player';
       }
       setState(() {
         _values = map;
