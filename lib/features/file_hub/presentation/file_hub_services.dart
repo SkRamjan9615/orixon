@@ -122,8 +122,7 @@ class PureDartZipEngine {
     // drive prefixes, backslashes and traversal before joining with the root.
     if (entryName.isEmpty ||
         entryName.startsWith('/') ||
-        entryName.startsWith('\\\\') ||
-        entryName.contains('\\\\') ||
+        entryName.codeUnits.contains(92) ||
         RegExp(r'^[a-zA-Z]:').hasMatch(entryName)) {
       throw const FormatException('Unsafe ZIP entry path.');
     }
