@@ -2011,7 +2011,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
   Widget build(BuildContext context) {
     final vol = _volumes.isNotEmpty
         ? _volumes.first
-        : const _StorageVolumeInfo(name: 'Internal Storage', path: '/storage/emulated/0', totalBytes: 100, freeBytes: 50);
+        : const _StorageVolumeInfo(
+            name: 'Internal Storage',
+            path: '/storage/emulated/0',
+            totalBytes: 0,
+            freeBytes: 0,
+          );
 
     return Scaffold(
       backgroundColor: _bg,
