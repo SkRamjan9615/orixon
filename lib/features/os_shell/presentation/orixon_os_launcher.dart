@@ -258,9 +258,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   DateTime _now = DateTime.now();
   late AnimationController _pulseCtrl;
 
-;
-
-;
 
   @override
   void initState() {
@@ -1216,108 +1213,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   }
 
 
-) {
-    return _OsFocus(
-      scale: 1.02,
-      onFocus: onFocus,
-      onTap: onTap,
-      builder: (_, f) => AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          gradient: LinearGradient(
-            colors: colors,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          border: Border.all(
-            color: f ? Colors.white : accent.withValues(alpha: 0.65),
-            width: f ? 2.2 : 1.4,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: accent.withValues(alpha: f ? 0.42 : 0.16),
-              blurRadius: f ? 18 : 10,
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: Stack(
-            children: [
-              Positioned.fill(child: RepaintBoundary(child: art)),
-              Positioned(
-                top: 8,
-                right: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black45,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: accent.withValues(alpha: 0.5)),
-                  ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: Row(
-                    children: [
-                      SizedBox(width: 50, height: 44, child: icon),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                sub,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: OsTokens.textSoft,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _buildHeader(String title, String trailing, VoidCallback onTap) {
     return Row(
@@ -2147,29 +2042,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildSkeleton(int count, double radius) {
-    return AnimatedBuilder(
-      animation: _pulseCtrl,
-      builder: (_, __) => Row(
-        children: List.generate(
-          count,
-          (i) => Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(right: i == count - 1 ? 0 : 12),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(
-                    alpha: 0.06 + _pulseCtrl.value * 0.1,
-                  ),
-                  borderRadius: BorderRadius.circular(radius),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
 
   Widget _buildRoutedScreen(String title) {
@@ -2292,7 +2164,6 @@ class _OsFocusState extends State<_OsFocus> {
       },
       child: GestureDetector(
         onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
         child: AnimatedScale(
           scale: active ? widget.scale : 1.0,
           duration: const Duration(milliseconds: 180),
@@ -2362,135 +2233,9 @@ class _LogoPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _TvIconPainter extends CustomPainter {
-  final Color color;
-  const _TvIconPainter(this.color);
 
-  @override
-  void paint(Canvas canvas, Size s) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.34, s.height * 0.06)
-        ..lineTo(s.width * 0.5, s.height * 0.24)
-        ..lineTo(s.width * 0.66, s.height * 0.06),
-      stroke,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          s.width * 0.06,
-          s.height * 0.24,
-          s.width * 0.88,
-          s.height * 0.68,
-        ),
-        const Radius.circular(10),
-      ),
-      stroke,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.43, s.height * 0.44)
-        ..lineTo(s.width * 0.62, s.height * 0.58)
-        ..lineTo(s.width * 0.43, s.height * 0.72)
-        ..close(),
-      Paint()..color = color,
-    );
-  }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
-class _FolderIconPainter extends CustomPainter {
-  final Color color;
-  const _FolderIconPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.08, s.height * 0.28)
-        ..lineTo(s.width * 0.38, s.height * 0.28)
-        ..lineTo(s.width * 0.46, s.height * 0.38)
-        ..lineTo(s.width * 0.92, s.height * 0.38)
-        ..lineTo(s.width * 0.92, s.height * 0.86)
-        ..lineTo(s.width * 0.08, s.height * 0.86)
-        ..close(),
-      stroke,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.43, s.height * 0.5)
-        ..lineTo(s.width * 0.62, s.height * 0.63)
-        ..lineTo(s.width * 0.43, s.height * 0.76)
-        ..close(),
-      Paint()..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _StadiumPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size s) {
-    final arc = Paint()
-      ..color = Colors.white.withValues(alpha: 0.14)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    for (int i = 0; i < 4; i++) {
-      canvas.drawArc(
-        Rect.fromCenter(
-          center: Offset(s.width * 0.92, s.height * 0.55),
-          width: s.width * (0.45 + i * 0.12),
-          height: s.height * (0.7 + i * 0.22),
-        ),
-        math.pi * 0.55,
-        math.pi * 0.75,
-        false,
-        arc,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _ReelPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size s) {
-    final c = Offset(s.width * 0.84, s.height * 0.46);
-    final r = s.height * 0.35;
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()..color = Colors.white.withValues(alpha: 0.18),
-    );
-    for (int i = 0; i < 6; i++) {
-      final a = i * math.pi / 3;
-      canvas.drawCircle(
-        Offset(c.dx + math.cos(a) * r * 0.55, c.dy + math.sin(a) * r * 0.55),
-        r * 0.2,
-        Paint()..color = const Color(0xFF231338),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
 
 
