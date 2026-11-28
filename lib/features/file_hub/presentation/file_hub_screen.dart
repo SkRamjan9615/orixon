@@ -908,14 +908,19 @@ class _FileHubScreenState extends State<FileHubScreen> {
             final uploadFile = File(destination);
             IOSink? sink;
             var uploadCompleted = false;
+            var uploadCreated = false;
             var received = 0;
             try {
               await uploadFile.create(exclusive: true);
+              uploadCreated = true;
               sink = uploadFile.openWrite(mode: FileMode.writeOnly);
               await for (final chunk in req) {
                 received += chunk.length;
                 if (received > maxUploadBytes) {
+                  await sink.close();
+                  sink = null;
                   req.response.statusCode = HttpStatus.payloadTooLarge;
+                  await req.response.close();
                   return;
                 }
                 sink.add(chunk);
@@ -926,7 +931,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               uploadCompleted = true;
             } finally {
               try { await sink?.close(); } catch (_) {}
-              if (!uploadCompleted) {
+              if (!uploadCompleted && uploadCreated) {
                 try { await uploadFile.delete(); } catch (_) {}
               }
             }
