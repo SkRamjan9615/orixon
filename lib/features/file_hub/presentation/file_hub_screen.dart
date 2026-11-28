@@ -654,7 +654,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     );
   }
 
-    Future<void> _receiveFileFromLinkDialog() async {
+  Future<void> _receiveFileFromLinkDialog() async {
     final ctrl = TextEditingController();
     if (!mounted) return;
     final rawInput = await showDialog<String>(
@@ -666,7 +666,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           side: const BorderSide(color: Color(0xFF38BDF8)),
         ),
         title: const Text(
-          'Receive File (Enter Code or Link)',
+          'Receive File (Enter Secure Code or Link)',
           style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800),
         ),
         content: TextField(
@@ -674,8 +674,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
           autofocus: true,
           style: const TextStyle(color: Colors.white),
           decoration: const InputDecoration(
-            hintText: 'Paste https://... link or Code|filename',
-            labelText: 'Share Link or Receive Code',
+            hintText: 'Paste Filebin link or secure code|filename',
+            labelText: 'Share Link or Secure Code',
             border: OutlineInputBorder(),
           ),
         ),
@@ -688,80 +688,105 @@ class _FileHubScreenState extends State<FileHubScreen> {
         ],
       ),
     );
+    ctrl.dispose();
     if (rawInput == null || rawInput.isEmpty) return;
 
-    String url = rawInput;
+    var url = rawInput;
     if (!url.startsWith('http') && url.contains('|')) {
       final parts = url.split('|');
-      final code = parts.first.trim().replaceAll('ORX-', '');
-      final fName = parts.last.trim();
-      url = 'https://filebin.net/orx$code/$fName';
+      final token = parts.first.trim().replaceFirst(RegExp(r'^ORX-', caseSensitive: false), '');
+      final fileName = p.basename(parts.last.trim());
+      if (!RegExp(r'^[a-fA-F0-9]{48}$').hasMatch(token) ||
+          fileName.isEmpty || fileName == '.' || fileName == '..') {
+        _showSnack('Invalid secure share code.');
+        return;
+      }
+      url = Uri.https('filebin.net', '/orx$token/$fileName').toString();
     }
-    if (!url.startsWith('http')) {
-      _showSnack('Please enter a valid Share Link or Code|filename.');
+
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.toLowerCase() != 'filebin.net' ||
+        uri.userInfo.isNotEmpty ||
+        uri.pathSegments.length != 2 ||
+        !RegExp(r'^orx[a-fA-F0-9]{48}$').hasMatch(uri.pathSegments.first)) {
+      _showSnack('Only valid ORIXON Filebin HTTPS share links are supported.');
+      return;
+    }
+
+    final rawName = uri.pathSegments.last;
+    final name = p.basename(rawName)
+        .replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_')
+        .trim();
+    if (name.isEmpty || name == '.' || name == '..') {
+      _showSnack('Invalid file name in share link.');
       return;
     }
 
     _showSnack('Receiving file...');
+    const maxReceivedBytes = 100 * 1024 * 1024;
+    final saveDir = Directory(
+      Platform.isAndroid
+          ? '/storage/emulated/0/Download'
+          : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads',
+    );
     try {
-      final uri = Uri.parse(url);
-      if (uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
-        throw const FormatException('Only valid HTTPS share links are allowed.');
+      if (!saveDir.existsSync()) await saveDir.create(recursive: true);
+      var savePath = p.join(saveDir.path, name);
+      var suffix = 1;
+      while (FileSystemEntity.typeSync(savePath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        final ext = p.extension(name);
+        final stem = p.basenameWithoutExtension(name);
+        savePath = p.join(saveDir.path, '$stem ($suffix)$ext');
+        suffix++;
       }
-      final rawName = uri.pathSegments.isNotEmpty && uri.pathSegments.last.isNotEmpty
-          ? uri.pathSegments.last
-          : 'orixon_received_${DateTime.now().millisecondsSinceEpoch}.bin';
-      final name = p.basename(rawName).replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_');
-      if (name.isEmpty || name == '.' || name == '..') {
-        throw const FormatException('Invalid file name in share link.');
-      }
-      final saveDir = Directory(Platform.isAndroid ? '/storage/emulated/0/Download' : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads');
-      if (!saveDir.existsSync()) saveDir.createSync(recursive: true);
-      final savePath = p.join(saveDir.path, name);
-      if (FileSystemEntity.typeSync(savePath, followLinks: false) ==
-          FileSystemEntityType.link) {
-        throw const FormatException('Refusing to overwrite a symbolic link.');
-      }
-      final client = HttpClient();
+
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 20);
+      File? outputFile;
+      IOSink? sink;
+      var completed = false;
       try {
         final req = await client.getUrl(uri);
         req.followRedirects = false;
         req.headers.set('User-Agent', 'Orixon/1.0');
-        final resp = await req.close();
+        final resp = await req.close().timeout(const Duration(minutes: 3));
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
           await resp.drain<void>();
           throw HttpException('Share server returned HTTP ${resp.statusCode}.');
         }
-        const maxReceivedBytes = 100 * 1024 * 1024;
-        final declaredLength = resp.contentLength;
-        if (declaredLength > maxReceivedBytes) {
+        if (resp.contentLength > maxReceivedBytes) {
           await resp.drain<void>();
           throw const FormatException('Received file exceeds the 100 MB safety limit.');
         }
-        final outFile = File(savePath);
-        final out = outFile.openWrite();
+
+        outputFile = File(savePath);
+        await outputFile.create(exclusive: true);
+        sink = outputFile.openWrite(mode: FileMode.writeOnly);
         var received = 0;
-        try {
-          await for (final chunk in resp) {
-            received += chunk.length;
-            if (received > maxReceivedBytes) {
-              await out.close();
-              await outFile.delete().catchError((_) => outFile);
-              throw const FormatException('Received file exceeds the 100 MB safety limit.');
-            }
-            out.add(chunk);
+        await for (final chunk in resp) {
+          received += chunk.length;
+          if (received > maxReceivedBytes) {
+            throw const FormatException('Received file exceeds the 100 MB safety limit.');
           }
-          await out.close();
-        } catch (_) {
-          await out.close();
-          await outFile.delete().catchError((_) => outFile);
-          rethrow;
+          sink.add(chunk);
         }
+        await sink.flush();
+        await sink.close();
+        sink = null;
+        completed = true;
       } finally {
+        try { await sink?.close(); } catch (_) {}
         client.close(force: true);
+        if (!completed && outputFile != null) {
+          try { await outputFile.delete(); } catch (_) {}
+        }
       }
+
       _showSnack('Received & saved to $savePath');
-      _loadEntries();
+      await _loadEntries();
     } catch (e) {
       _showSnack('Receive failed: $e');
     }
