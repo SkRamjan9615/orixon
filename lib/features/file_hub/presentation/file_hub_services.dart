@@ -45,15 +45,49 @@ class PureDartZipEngine {
   }
 
   static Future<int> createZip(List<String> sourcePaths, File outZip) async {
+    const maxArchiveBytes = 128 * 1024 * 1024;
+    const maxEntries = 1000;
+    const maxEntryBytes = 64 * 1024 * 1024;
+    const maxTotalInputBytes = 128 * 1024 * 1024;
     final filesToPack = <(String, File)>[];
+    final seenNames = <String>{};
+    final outputPath = p.normalize(outZip.absolute.path);
+
+    void addFile(String archiveName, File file) {
+      final normalizedName = archiveName.replaceAll('\\\\', '/');
+      if (normalizedName.isEmpty ||
+          normalizedName.startsWith('/') ||
+          normalizedName.split('/').contains('..') ||
+          !seenNames.add(normalizedName)) {
+        throw const FormatException('ZIP contains an invalid or duplicate file path.');
+      }
+      if (filesToPack.length >= maxEntries) {
+        throw const FormatException('ZIP creation is limited to 1,000 files.');
+      }
+      filesToPack.add((normalizedName, file));
+    }
+
     for (final src in sourcePaths) {
-      if (FileSystemEntity.isFileSync(src)) {
-        filesToPack.add((p.basename(src), File(src)));
-      } else if (FileSystemEntity.isDirectorySync(src)) {
+      final type = FileSystemEntity.typeSync(src, followLinks: false);
+      if (type == FileSystemEntityType.file) {
+        final file = File(src);
+        if (p.normalize(file.absolute.path) != outputPath) {
+          addFile(p.basename(src), file);
+        }
+      } else if (type == FileSystemEntityType.directory) {
         final baseParent = p.dirname(src);
-        for (final ent in Directory(src).listSync(recursive: true)) {
-          if (ent is File) {
-            filesToPack.add((p.relative(ent.path, from: baseParent).replaceAll('\\', '/'), ent));
+        for (final entity in Directory(src).listSync(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is File &&
+              FileSystemEntity.typeSync(entity.path, followLinks: false) ==
+                  FileSystemEntityType.file &&
+              p.normalize(entity.absolute.path) != outputPath) {
+            addFile(
+              p.relative(entity.path, from: baseParent).replaceAll('\\\\', '/'),
+              entity,
+            );
           }
         }
       }
@@ -61,13 +95,29 @@ class PureDartZipEngine {
 
     final out = BytesBuilder(copy: false);
     final centralDir = BytesBuilder(copy: false);
-    int offset = 0;
-    int count = 0;
+    var offset = 0;
+    var centralSize = 0;
+    var count = 0;
+    var totalInputBytes = 0;
     final rawDeflate = ZLibEncoder(raw: true);
 
     for (final (relName, file) in filesToPack) {
       final nameBytes = utf8.encode(relName);
+      if (nameBytes.length > 65535) {
+        throw const FormatException('ZIP file path is too long.');
+      }
+      final fileLength = await file.length();
+      if (fileLength > maxEntryBytes ||
+          totalInputBytes + fileLength > maxTotalInputBytes) {
+        throw const FormatException('ZIP creation exceeds the 128 MB safety limit.');
+      }
       final rawBytes = await file.readAsBytes();
+      if (rawBytes.length != fileLength ||
+          rawBytes.length > maxEntryBytes ||
+          totalInputBytes + rawBytes.length > maxTotalInputBytes) {
+        throw const FormatException('File changed or exceeded ZIP creation limits.');
+      }
+      totalInputBytes += rawBytes.length;
       final crc = _crc32(rawBytes);
       final compressed = Uint8List.fromList(rawDeflate.convert(rawBytes));
       final useDeflate = compressed.length < rawBytes.length;
@@ -91,9 +141,6 @@ class PureDartZipEngine {
       }
 
       final lfhBytes = lfh.buffer.asUint8List();
-      out.add(lfhBytes);
-      out.add(payload);
-
       final cdh = ByteData(46 + nameBytes.length);
       cdh.setUint32(0, 0x02014b50, Endian.little);
       cdh.setUint16(4, 20, Endian.little);
@@ -115,15 +162,23 @@ class PureDartZipEngine {
       for (var i = 0; i < nameBytes.length; i++) {
         cdh.setUint8(46 + i, nameBytes[i]);
       }
-      centralDir.add(cdh.buffer.asUint8List());
 
-      offset += lfhBytes.length + payload.length;
+      final centralBytes = cdh.buffer.asUint8List();
+      final nextOffset = offset + lfhBytes.length + payload.length;
+      final nextCentralSize = centralSize + centralBytes.length;
+      if (nextOffset + nextCentralSize + 22 > maxArchiveBytes) {
+        throw const FormatException('ZIP archive would exceed the 128 MB safety limit.');
+      }
+      out.add(lfhBytes);
+      out.add(payload);
+      centralDir.add(centralBytes);
+      offset = nextOffset;
+      centralSize = nextCentralSize;
       count++;
     }
 
     final cdBytes = centralDir.toBytes();
     out.add(cdBytes);
-
     final eocd = ByteData(22);
     eocd.setUint32(0, 0x06054b50, Endian.little);
     eocd.setUint16(4, 0, Endian.little);
