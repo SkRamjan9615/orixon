@@ -228,6 +228,63 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     }
   }
 
+  Future<void> _burnEverything() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _ddgBar,
+        title: const Text('Burn Everything?'),
+        content: const Text(
+          'Close all tabs and clear WebX cookies, cache, history and website storage on this device?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('CANCEL'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('CLEAR EVERYTHING'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (Platform.isAndroid) {
+        await _webxChannel.invokeMethod('clearCache');
+      }
+      setState(() {
+        _tabs
+          ..clear()
+          ..add(_BrowserTab(
+            title: _searchEngine,
+            url: _searchHomeUrl,
+            showHome: true,
+          ));
+        _activeTabIndex = 0;
+        _currentUrl = _searchHomeUrl;
+        _progress = 0;
+        _urlCtrl.clear();
+        _centerSearchCtrl.clear();
+      });
+      if (Platform.isAndroid) {
+        await _webxChannel.invokeMethod('loadUrl', {'url': _searchHomeUrl});
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('WebX browsing data cleared')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not clear all browsing data: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _showAddShortcutDialog() async {
     final nameCtrl = TextEditingController();
     final urlCtrl = TextEditingController(text: 'https://');
@@ -843,7 +900,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                                 focusNode: _omnibarFocus,
                                 onSubmitted: _navigateTo,
                                 style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   hintText: 'Search $_searchEngine or type a URL...',
                                   hintStyle: TextStyle(color: Colors.white38, fontSize: 12),
                                   border: InputBorder.none,
@@ -879,6 +936,12 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                           style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
                       ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Burn Everything',
+                      onPressed: _burnEverything,
+                      icon: const Icon(Icons.local_fire_department_rounded, size: 18, color: Colors.redAccent),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
