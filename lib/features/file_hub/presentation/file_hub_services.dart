@@ -217,7 +217,11 @@ class PureDartZipEngine {
     return destination;
   }
 
-  static Future<int> extractZip(File zipFile, Directory targetDir) async {
+  static Future<int> extractZip(
+    File zipFile,
+    Directory targetDir, {
+    void Function(int current, int total)? onProgress,
+  }) async {
     const maxArchiveBytes = 128 * 1024 * 1024;
     const maxEntries = 1000;
     const maxEntryBytes = 64 * 1024 * 1024;
@@ -414,6 +418,7 @@ class PureDartZipEngine {
       }
       await outFile.writeAsBytes(outBytes, flush: true);
       extracted++;
+      onProgress?.call(idx + 1, totalEntries);
     }
     if (cdPos != cdEnd) {
       throw const FormatException('ZIP central directory size is inconsistent.');
