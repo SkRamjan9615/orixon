@@ -278,6 +278,16 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
                     ),
                   ),
                 ],
+                if (!panels)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: OrixonLogoBackButton(
+                      onPressed: widget.onBack ??
+                          () => Navigator.of(context).maybePop(),
+                      size: 30,
+                    ),
+                  ),
                 if (_showZappingBanner && currentChannel != null)
                   Positioned(
                     top: 58,
