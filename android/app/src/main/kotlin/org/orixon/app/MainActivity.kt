@@ -46,6 +46,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.URLUtil
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
@@ -1056,10 +1057,11 @@ class OrixonWebxPlatformView(
 
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
             mainHandler.post {
-                WebxViewHolder.channel?.invokeMethod("onDownloadRequested", mapOf(
-                    "url" to (url ?: ""),
+                val downloadUrl = url ?: return@post
+                WebxViewHolder.channel?.invokeMethod("onDownloadStart", mapOf(
+                    "url" to downloadUrl,
+                    "fileName" to URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType),
                     "userAgent" to (userAgent ?: ""),
-                    "contentDisposition" to (contentDisposition ?: ""),
                     "mimeType" to (mimeType ?: ""),
                     "contentLength" to contentLength
                 ))
