@@ -58,6 +58,8 @@ import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity(), SensorEventListener {
@@ -218,6 +220,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private val thumbnailExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingDeleteResult: MethodChannel.Result? = null
 
     companion object {
         private const val CHANNEL = "com.example.orixon/local_media"
@@ -225,6 +228,9 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         private const val WEBX_CHANNEL = "com.example.orixon/webx"
         private const val VIDEO_PERMISSION_REQUEST = 4101
         private const val STORAGE_PERMISSION_REQUEST = 4102
+        private const val MODULE_PERMISSION_REQUEST = 4103
+        private const val FILE_ACCESS_REQUEST = 9203
+        private const val MEDIA_DELETE_REQUEST = 9202
     }
 
     private var sensorManager: SensorManager? = null
@@ -451,9 +457,63 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == VIDEO_PERMISSION_REQUEST) {
-            pendingPermissionResult?.success(hasVideoPermission())
-            pendingPermissionResult = null
+        when (requestCode) {
+            VIDEO_PERMISSION_REQUEST -> {
+                pendingPermissionResult?.success(hasVideoPermission())
+                pendingPermissionResult = null
+            }
+            STORAGE_PERMISSION_REQUEST -> {
+                pendingPermissionResult?.success(hasAllFilesPermission())
+                pendingPermissionResult = null
+            }
+            MODULE_PERMISSION_REQUEST -> {
+                val granted = Build.VERSION.SDK_INT < 33 ||
+                    checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+                pendingPermissionResult?.success(granted)
+                pendingPermissionResult = null
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            FILE_ACCESS_REQUEST -> {
+                pendingPermissionResult?.success(hasAllFilesPermission())
+                pendingPermissionResult = null
+            }
+            MEDIA_DELETE_REQUEST -> {
+                pendingDeleteResult?.success(resultCode == RESULT_OK)
+                pendingDeleteResult = null
+            }
+        }
+    }
+
+    private fun requestModulePermission(module: String, result: MethodChannel.Result) {
+        when (module.lowercase()) {
+            "media", "media hub" -> requestVideoPermission(result)
+            "file", "file hub" -> {
+                if (hasAllFilesPermission()) {
+                    result.success(true)
+                } else {
+                    pendingPermissionResult = result
+                    requestAllFilesPermission()
+                }
+            }
+            "share", "share hub" -> {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingPermissionResult = result
+                    requestPermissions(
+                        arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES),
+                        MODULE_PERMISSION_REQUEST
+                    )
+                } else {
+                    result.success(true)
+                }
+            }
+            else -> result.error("UNKNOWN_MODULE", "Unknown permission module.", null)
         }
     }
 
@@ -513,12 +573,26 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private fun requestAllFilesPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                    FILE_ACCESS_REQUEST
+                )
             } catch (_: Exception) {
-                try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (_: Exception) {}
+                try {
+                    startActivityForResult(
+                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        FILE_ACCESS_REQUEST
+                    )
+                } catch (error: Exception) {
+                    pendingPermissionResult?.error("FILE_ACCESS_SETTINGS", error.message, null)
+                    pendingPermissionResult = null
+                }
             }
         } else {
-            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_PERMISSION_REQUEST)
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                STORAGE_PERMISSION_REQUEST
+            )
         }
     }
 
@@ -543,7 +617,81 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         return list
     }
 
-    private fun shareFilesNative(paths: List<String>, preferNearby: Boolean) {
+    private fun getRealStorageStats(): Map<String, Long> {
+        val stats = StatFs(Environment.getExternalStorageDirectory().absolutePath)
+        val total = stats.totalBytes
+        val available = stats.availableBytes
+        return mapOf(
+            "totalBytes" to total,
+            "availableBytes" to available,
+            "usedBytes" to (total - available).coerceAtLeast(0L)
+        )
+    }
+
+    private fun getLocalWifiIp(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            val ordered = interfaces.sortedBy {
+                when {
+                    it.name.startsWith("wlan", true) -> 0
+                    it.name.startsWith("wifi", true) -> 1
+                    it.name.startsWith("eth", true) -> 2
+                    else -> 3
+                }
+            }
+            ordered.asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList().asSequence() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                ?.hostAddress
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openHotspotSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(Settings.Panel.ACTION_WIFI)
+        } else {
+            Intent(Settings.ACTION_WIFI_SETTINGS)
+        }
+        startActivity(intent)
+    }
+
+    private fun deleteMediaUri(uriOrPath: String, result: MethodChannel.Result) {
+        if (uriOrPath.isBlank()) {
+            result.success(false)
+            return
+        }
+        try {
+            if (uriOrPath.startsWith("content://")) {
+                val uri = Uri.parse(uriOrPath)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pendingDeleteResult = result
+                    val request = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
+                    startIntentSenderForResult(
+                        request.intentSender,
+                        MEDIA_DELETE_REQUEST,
+                        null,
+                        0,
+                        0,
+                        0
+                    )
+                } else {
+                    result.success(contentResolver.delete(uri, null, null) > 0)
+                }
+            } else {
+                val file = File(uriOrPath.removePrefix("file://"))
+                result.success(file.exists() && file.delete())
+            }
+        } catch (error: Exception) {
+            pendingDeleteResult = null
+            result.error("DELETE_FAILED", error.message, null)
+        }
+    }
+
+    private fun shareFilesNative(paths: List<String>) {
         if (paths.isEmpty()) return
         // Uses AndroidX FileProvider
         val uris = ArrayList<Uri>()
@@ -552,7 +700,13 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 uris.add(Uri.parse(p))
             } else {
                 val f = File(p.removePrefix("file://"))
-                if (f.exists()) uris.add(try { FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f) } catch (_: Exception) { Uri.fromFile(f) })
+                if (f.exists()) {
+                    try {
+                        uris.add(FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f))
+                    } catch (_: Exception) {
+                        // Never fall back to exposed file:// URIs.
+                    }
+                }
             }
         }
         if (uris.isEmpty()) return
@@ -569,13 +723,10 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        if (preferNearby) {
-            try {
-                startActivity(Intent(sendIntent).apply { setPackage("com.google.android.gms") })
-                return
-            } catch (_: Exception) {}
-        }
-        startActivity(Intent.createChooser(sendIntent, "Orixon Direct Beam").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        startActivity(
+            Intent.createChooser(sendIntent, "Send via ORIXON Share")
+                .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        )
     }
 
     private fun openFileExternal(path: String, mimeType: String?) {
@@ -596,8 +747,8 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             }
             val apkUri = try {
                 FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
-            } catch (_: Exception) {
-                Uri.fromFile(f)
+            } catch (error: Exception) {
+                throw IllegalStateException("Unable to create a secure file share URI.", error)
             }
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
@@ -608,11 +759,11 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             } catch (_: Throwable) {}
             return
         }
-        val uri = try {
-            FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
-        } catch (_: Exception) {
-            Uri.fromFile(f)
-        }
+        val uri = FileProvider.getUriForFile(
+            this@MainActivity,
+            "$packageName.fileprovider",
+            f
+        )
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType ?: "*/*")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -864,33 +1015,40 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     }
                     result.success(true)
                 }
-                "deleteMediaUri" -> {
-                    val uriOrPath = call.argument<String>("uri") ?: ""
-                    var deleted = false
-                    try {
-                        if (uriOrPath.startsWith("content://")) {
-                            deleted = contentResolver.delete(Uri.parse(uriOrPath), null, null) > 0
-                        } else if (uriOrPath.isNotEmpty()) {
-                            val f = File(uriOrPath.removePrefix("file://"))
-                            if (f.exists()) deleted = f.delete()
-                        }
-                    } catch (_: Throwable) {}
-                    result.success(deleted)
+                "deleteMediaUri" -> deleteMediaUri(call.argument<String>("uri") ?: "", result)
+                "setScreenLocked", "setPlayerScreenLocked" -> {
+                    isPlayerScreenLocked = call.argument<Boolean>("locked") ?: false
+                    result.success(true)
                 }
-                "setScreenLocked" -> { isPlayerScreenLocked = call.argument<Boolean>("locked") ?: false; result.success(true) }
                 "setTvInterfaceMode" -> { saveTvInterfacePref(call.argument<Boolean>("enabled") ?: false); applyGyroBaselineMode(); result.success(true) }
+                "requestModulePermission" -> requestModulePermission(call.argument<String>("module") ?: "", result)
+                "getRealStorageStats" -> result.success(getRealStorageStats())
+                "getLocalWifiIp" -> result.success(getLocalWifiIp())
+                "openHotspotSettings" -> {
+                    try { openHotspotSettings(); result.success(true) }
+                    catch (error: Exception) { result.error("HOTSPOT_SETTINGS", error.message, null) }
+                }
                 "hasAllFilesPermission" -> result.success(hasAllFilesPermission())
                 "requestAllFilesPermission" -> { requestAllFilesPermission(); result.success(true) }
                 "getStorageRoots" -> result.success(getStorageRoots())
                 "shareFiles" -> {
                     val paths = (call.argument<List<*>>("paths"))?.map { it.toString() } ?: emptyList()
-                    val preferNearby = call.argument<Boolean>("preferNearby") ?: false
-                    shareFilesNative(paths, preferNearby)
+                    shareFilesNative(paths)
+                    result.success(true)
+                }
+                "shareFileExternal" -> {
+                    val paths = (call.argument<List<*>>("paths"))?.map { it.toString() }
+                        ?: listOfNotNull(call.argument<String>("path"))
+                    shareFilesNative(paths)
                     result.success(true)
                 }
                 "openFileExternal" -> {
-                    openFileExternal(call.argument<String>("path") ?: "", call.argument<String>("mimeType"))
-                    result.success(true)
+                    try {
+                        openFileExternal(call.argument<String>("path") ?: "", call.argument<String>("mimeType"))
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("OPEN_FILE_FAILED", error.message, null)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -924,6 +1082,10 @@ object WebxViewHolder {
                 "reload" -> { view.reload(); result.success(true) }
                 "setAdBlock" -> { view.adBlockEnabled = call.argument<Boolean>("enabled") ?: true; result.success(true) }
                 "setDesktopMode" -> { view.setDesktopMode(call.argument<Boolean>("desktop") ?: false); result.success(true) }
+                "clearCache" -> view.clearBrowsingData { result.success(true) }
+                "evalJs" -> view.evaluateJs(call.argument<String>("script") ?: "") { value ->
+                    result.success(value)
+                }
                 "clickAt" -> {
                     val x = (call.argument<Double>("x") ?: 0.0).toFloat()
                     val y = (call.argument<Double>("y") ?: 0.0).toFloat()
@@ -1072,6 +1234,25 @@ class OrixonWebxPlatformView(
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         }
         webView.reload()
+    }
+
+    fun evaluateJs(script: String, callback: (String?) -> Unit) {
+        webView.evaluateJavascript(script) { value -> callback(value) }
+    }
+
+    fun clearBrowsingData(callback: () -> Unit) {
+        webView.post {
+            webView.stopLoading()
+            webView.clearCache(true)
+            webView.clearHistory()
+            webView.clearFormData()
+            webView.clearSslPreferences()
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies {
+                CookieManager.getInstance().flush()
+                callback()
+            }
+        }
     }
 
     fun simulateClick(x: Float, y: Float) {
