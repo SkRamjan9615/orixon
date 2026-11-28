@@ -710,29 +710,62 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         return try {
             val scheme = uri.scheme?.lowercase() ?: ""
             if (scheme == "http" || scheme == "https") {
-                uri.toString()
+                if (uri.host.isNullOrBlank() || !uri.userInfo.isNullOrEmpty()) null else uri.toString()
             } else if (scheme == "file") {
                 uri.path
             } else if (scheme == "content") {
                 var displayName = "orixon_media_${System.currentTimeMillis()}"
-                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                         if (idx >= 0) {
-                            val name = c.getString(idx)
+                            val name = cursor.getString(idx)
                             if (!name.isNullOrBlank()) displayName = name
                         }
                     }
                 }
-                val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                val safeBase = displayName
+                    .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                    .trim()
+                    .take(180)
+                    .let { if (it.isBlank() || it == "." || it == "..") "orixon_media_${System.currentTimeMillis()}" else it }
                 val dir = File(cacheDir, "orixon_incoming").apply { mkdirs() }
-                val outFile = File(dir, safeName)
-                contentResolver.openInputStream(uri)?.use { input ->
-                    outFile.outputStream().use { output -> input.copyTo(output) }
+                var outFile = File(dir, safeBase)
+                var suffix = 1
+                while (outFile.exists()) {
+                    val dot = safeBase.lastIndexOf('.')
+                    val stem = if (dot > 0) safeBase.substring(0, dot) else safeBase
+                    val ext = if (dot > 0) safeBase.substring(dot) else ""
+                    outFile = File(dir, "$stem ($suffix)$ext")
+                    suffix++
                 }
-                if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
+                val input = contentResolver.openInputStream(uri) ?: return null
+                var copied = 0L
+                try {
+                    outFile.outputStream().use { output ->
+                        input.use { source ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                copied += count
+                                if (copied > 256L * 1024L * 1024L) {
+                                    throw IllegalStateException("Shared file exceeds the 256 MB import limit.")
+                                }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                    if (copied > 0L) outFile.absolutePath else {
+                        outFile.delete()
+                        null
+                    }
+                } catch (error: Throwable) {
+                    outFile.delete()
+                    throw error
+                }
             } else {
-                uri.path
+                null
             }
         } catch (_: Throwable) {
             null
