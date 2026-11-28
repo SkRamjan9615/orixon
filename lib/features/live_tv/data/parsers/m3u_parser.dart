@@ -39,8 +39,8 @@ class M3uParser {
 
         pendingAttributes = attributes;
         pendingName = title.isNotEmpty ? title : attributes['tvg-name'] ?? '';
-        final grp = attributes['group-title'] ?? attributes['group'] ?? '';
-        if (grp.isNotEmpty) pendingGroup = grp;
+        final grp = (attributes['group-title'] ?? attributes['group'] ?? '').trim();
+        pendingGroup = grp.isEmpty ? 'Uncategorized' : grp;
 
         // Note: Do NOT clear pendingHeaders here because #KODIPROP / #EXTVLCOPT
         // often appear immediately ABOVE #EXTINF in M3U files!
@@ -133,7 +133,17 @@ class M3uParser {
       }
 
       final uri = Uri.tryParse(baseUrl);
-      if (uri == null || !uri.hasScheme) {
+      const allowedSchemes = {
+        'http', 'https', 'rtsp', 'rtmp', 'udp', 'tcp', 'rtp',
+        'mmsh', 'tls', 'crypto', 'file', 'data',
+      };
+      final scheme = uri?.scheme.toLowerCase();
+      final requiresHost = {
+        'http', 'https', 'rtsp', 'rtmp', 'udp', 'tcp', 'rtp', 'mmsh',
+      }.contains(scheme);
+      if (uri == null ||
+          !allowedSchemes.contains(scheme) ||
+          (requiresHost && uri.host.isEmpty)) {
         pendingAttributes = null;
         pendingName = '';
         pendingGroup = '';
