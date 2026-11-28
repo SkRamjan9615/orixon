@@ -131,7 +131,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
 
   Future<dynamic> _onNativeCall(MethodCall call) async {
     if (!mounted) return;
-    if (call.method == 'onPageChanged') {
+    if (call.method == 'onPageChanged' || call.method == 'onPageFinished') {
       final args = Map<String, dynamic>.from(call.arguments as Map);
       final url = (args['url'] ?? '').toString();
       final title = (args['title'] ?? '').toString();
@@ -147,7 +147,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
           _activeTab.title = title;
         }
       });
-    } else if (call.method == 'onProgress') {
+    } else if (call.method == 'onTitleChanged') {\n      final args = Map<String, dynamic>.from(call.arguments as Map);\n      final title = (args['title'] ?? '').toString();\n      final url = (args['url'] ?? '').toString();\n      setState(() {\n        if (url.isNotEmpty) {\n          _currentUrl = url;\n          _activeTab.url = url;\n        }\n        if (title.isNotEmpty && !_activeTab.showHome) {\n          _activeTab.title = title;\n        }\n      });\n    } else if (call.method == 'onProgress') {
       setState(() => _progress = (call.arguments as int?) ?? 0);
     } else if (call.method == 'onDownloadStart') {
       final args = Map<String, dynamic>.from(call.arguments as Map);
