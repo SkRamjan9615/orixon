@@ -930,7 +930,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           }).join();
           req.response.headers.contentType = ContentType.html;
           req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
-          req.response.headers.set(HttpHeaders.xContentTypeOptionsHeader, 'nosniff');
+          req.response.headers.set('x-content-type-options', 'nosniff');
           req.response.write('<html><body style="background:#050B14;color:#fff;font-family:sans-serif;padding:24px"><h2>ORIXON Wi-Fi File Hub</h2><input type="file" id="f"><button onclick="const x=document.getElementById(\'f\');if(x.files.length){fetch(\'/upload?token=$token&name=\'+encodeURIComponent(x.files[0].name),{method:\'POST\',body:x.files[0]}).then(r=>{if(!r.ok)throw Error(r.status);location.reload()}).catch(e=>alert(\'Upload failed: \'+e))}">Upload to ORIXON</button><hr>$rows</body></html>');
           await req.response.close();
         } catch (_) {
