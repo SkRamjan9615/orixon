@@ -1681,10 +1681,17 @@ class _FileHubScreenState extends State<FileHubScreen> {
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        itemCount: _visibleSections.length,
+                        itemCount: _visibleSections.length + 1,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (_, idx) {
-                          final sec = _visibleSections[idx];
+                          if (idx == 0) {
+                            return OrixonLogoBackButton(
+                              onPressed: widget.onBack ??
+                                  () => Navigator.of(context).maybePop(),
+                              size: 28,
+                            );
+                          }
+                          final sec = _visibleSections[idx - 1];
                           return ChoiceChip(
                             selected: _activeSection == sec,
                             avatar: Icon(sec.icon, size: 15, color: sec.color),
