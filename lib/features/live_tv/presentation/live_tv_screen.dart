@@ -365,7 +365,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
             onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
             size: 30,
           ),
-          SizedBox(width: MediaQuery.sizeOf(context).width >= 700 ? 46 : 6),
+          const SizedBox(width: 6),
           Expanded(
             child: TextField(
         key: const ValueKey('channel-search-field'),
