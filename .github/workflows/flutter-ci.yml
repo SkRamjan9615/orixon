@@ -64,5 +64,17 @@ jobs:
           sudo ln -s "$NDK_DIR" /tmp/jni-ndk-shim
           test -f /tmp/jni-ndk-shim/source.properties
 
+      - name: Use the runner-managed Android AAPT2
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The tracked AAPT2 override is only for the Termux/proot build host.
+          # GitHub's Linux runner can use the standard Maven AAPT2 artifact.
+          sed -i '/^android\.aapt2FromMavenOverride=/d' android/gradle.properties
+          if grep -q '^android\.aapt2FromMavenOverride=' android/gradle.properties; then
+            echo "AAPT2 override was not removed for CI" >&2
+            exit 1
+          fi
+
       - name: Build Android debug APK
         run: flutter build apk --debug --no-pub
