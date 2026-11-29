@@ -81,16 +81,14 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
         // iOS and desktop platforms do not expose Android MediaStore. Let the
         // user explicitly choose accessible video files instead of invoking
         // an Android-only MethodChannel or requesting broad filesystem access.
-        final selection = await FilePicker.platform.pickFiles(
+        final selection = await FilePicker.pickFiles(
           type: FileType.video,
-          allowMultiple: true,
-          withData: false,
         );
-        if (selection == null) return;
+        if (selection.isEmpty) return;
 
         final repository = ref.read(localMediaRepositoryProvider);
         var importedCount = 0;
-        for (final selected in selection.files) {
+        for (final selected in selection) {
           final path = selected.path;
           if (path == null || path.isEmpty) continue;
           final file = File(path);
@@ -115,7 +113,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
         _thumbnailCache.clear();
         ref.invalidate(localMediaFilesProvider);
         _showScanMessage(
-          'Selected ${selection.files.length} items • Imported $importedCount playable videos.',
+          'Selected ${selection.length} items • Imported $importedCount playable videos.',
         );
         return;
       }
