@@ -66,12 +66,12 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   final FocusNode _omnibarFocus = FocusNode();
 
   final List<_BrowserTab> _tabs = [
-    _BrowserTab(title: 'DuckDuckGo', url: 'https://duckduckgo.com', showHome: true),
+    _BrowserTab(title: 'WebX', url: 'https://duckduckgo.com', showHome: true),
   ];
   int _activeTabIndex = 0;
 
   String _currentUrl = 'https://duckduckgo.com';
-  String _searchEngine = 'DuckDuckGo';
+  String _searchEngine = 'Privacy Search';
   int _progress = 0;
   final bool _adBlock = true;
   bool _desktopMode = false;
@@ -193,20 +193,20 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   }
 
   String get _searchHomeUrl => switch (_searchEngine) {
-    'Google' => 'https://www.google.com',
-    'Brave Search' => 'https://search.brave.com',
-    'Startpage' => 'https://www.startpage.com',
-    'Bing' => 'https://www.bing.com',
+    'General Search' => 'https://www.google.com',
+    'Alternative Search' => 'https://search.brave.com',
+    'Regional Search' => 'https://www.startpage.com',
+    'Web Search' => 'https://www.bing.com',
     _ => 'https://duckduckgo.com',
   };
 
   String _searchUrlFor(String query) {
     final q = Uri.encodeQueryComponent(query);
     return switch (_searchEngine) {
-      'Google' => 'https://www.google.com/search?q=$q',
-      'Brave Search' => 'https://search.brave.com/search?q=$q',
-      'Startpage' => 'https://www.startpage.com/sp/search?query=$q',
-      'Bing' => 'https://www.bing.com/search?q=$q',
+      'General Search' => 'https://www.google.com/search?q=$q',
+      'Alternative Search' => 'https://search.brave.com/search?q=$q',
+      'Regional Search' => 'https://www.startpage.com/sp/search?query=$q',
+      'Web Search' => 'https://www.bing.com/search?q=$q',
       _ => 'https://duckduckgo.com/?q=$q',
     };
   }
@@ -687,8 +687,8 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     );
   }
 
-  // Authentic DuckDuckGo Home Screen with the Search Bar right in the center below DuckDuckGo!
-  Widget _buildDuckDuckGoHome() {
+  // WebX Home Screen with the Search Bar right in the center below DuckDuckGo!
+  Widget _buildWebXHome() {
     return Container(
       color: _ddgBg,
       child: Stack(
@@ -744,7 +744,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
             ),
           ),
 
-          // Centered DuckDuckGo Logo + Name + Center Search Bar + User Shortcuts
+          // Centered WebX Search + User Shortcuts
           Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -780,7 +780,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     ),
                     const SizedBox(height: 20),
 
-                    // CENTER SEARCH BAR DIRECTLY BELOW DUCKDUCKGO
+                    // CENTER SEARCH BAR
                     Container(
                       height: 48,
                       decoration: BoxDecoration(
