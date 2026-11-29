@@ -39,3 +39,6 @@ jobs:
 
       - name: Run automated tests
         run: flutter test --no-pub
+
+      - name: Build Android debug APK
+        run: flutter build apk --debug --no-pub
