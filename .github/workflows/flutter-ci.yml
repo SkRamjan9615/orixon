@@ -40,5 +40,29 @@ jobs:
       - name: Run automated tests
         run: flutter test --no-pub
 
+      - name: Prepare Android NDK for the repository JNI shim
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [[ -z "$SDK_ROOT" ]]; then
+            echo "Android SDK path is not configured" >&2
+            exit 1
+          fi
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            echo "Android sdkmanager not found" >&2
+            exit 1
+          fi
+          "$SDKMANAGER" "ndk;28.2.13676358"
+          NDK_DIR="$SDK_ROOT/ndk/28.2.13676358"
+          test -f "$NDK_DIR/source.properties"
+          sudo rm -rf /tmp/jni-ndk-shim
+          sudo ln -s "$NDK_DIR" /tmp/jni-ndk-shim
+          test -f /tmp/jni-ndk-shim/source.properties
+
       - name: Build Android debug APK
         run: flutter build apk --debug --no-pub
