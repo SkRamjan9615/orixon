@@ -655,11 +655,21 @@ class _LocalMediaPlayerScreenState
 
   Future<void> _toggleMute() async {
     _revealControlsAndResetTimer();
-    setState(() => _isMuted = !_isMuted);
-    // Device volume is already applied by Android up to 100%; keep libmpv at
-    // unity gain unless the user explicitly enabled software volume boost.
-    final playerVolume = _volume > 100.0 ? _volume : 100.0;
-    await _player.setVolume(_isMuted ? 0.0 : playerVolume);
+    if (_isMuted) {
+      // Restore the user's last selected level through the same hardware /
+      // software-gain path used by the volume gesture.
+      await _applyVolumeTotal(_volume <= 0 ? 100.0 : _volume);
+      return;
+    }
+
+    setState(() => _isMuted = true);
+    try {
+      await _sysChannel.invokeMethod('setDeviceVolumePercent', {'percent': 0});
+      final dynamic nativePlayer = _player.platform;
+      await nativePlayer.setProperty('volume', '0');
+    } catch (_) {
+      await _player.setVolume(0.0);
+    }
   }
 
   void _showAudioTrackSheet() {
