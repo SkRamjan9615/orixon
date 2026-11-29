@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/orixon_logo_back_button.dart';
 import 'local_media_player_screen.dart';
 
 class LocalMediaScreen extends ConsumerStatefulWidget {
@@ -44,19 +43,6 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
         _selectedVideoIds.remove(video.id);
       }
     });
-  }
-
-  void _handleLogoBack() {
-    if (_selectedVideoIds.isNotEmpty) {
-      setState(_selectedVideoIds.clear);
-      return;
-    }
-    final onBack = widget.onBack;
-    if (onBack != null) {
-      onBack();
-    } else {
-      Navigator.of(context).maybePop();
-    }
   }
 
   void _showScanMessage(String message, {bool isError = false}) {
@@ -407,8 +393,13 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
         decoration: const BoxDecoration(
           gradient: RadialGradient(
             center: Alignment(0.55, -0.65),
-            radius: 1.25,
-            colors: [Color(0x331A1238), Colors.transparent],
+            radius: 1.3,
+            colors: [
+              Color(0x2220C6B7),
+              Color(0x110B2340),
+              Colors.transparent,
+            ],
+            stops: [0.0, 0.48, 1.0],
           ),
         ),
         child: SafeArea(
@@ -424,37 +415,14 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        OrixonLogoBackButton(
-                          onPressed: _handleLogoBack,
-                          size: 32,
-                        ),
-                        const SizedBox(width: 14),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'MEDIA HUB',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 23,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.1,
-                              ),
-                            ),
-                            SizedBox(height: 3),
-                            Text(
-                              'Your videos, all in one place',
-                              style: TextStyle(
-                                color: AppTheme.muted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                    const Text(
+                      'MEDIA HUB',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.1,
+                      ),
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
@@ -514,7 +482,6 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 // Filter Chips & Section Label Row
                 Row(
                   children: [
-                    const Spacer(),
                     _buildFilterChip('All Videos', 0),
                     const SizedBox(width: 8),
                     _buildFilterChip('Continue Watching', 1),
