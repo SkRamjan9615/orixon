@@ -534,7 +534,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     // Primary Unblocked Global Cloud Relay: filebin.net (works across Jio/Airtel/Wi-Fi/Worldwide)
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30)
+        ..connectionTimeout = const Duration(seconds: 30);
 
       final targetUri = Uri.parse('https://filebin.net/$binId/$rawName');
       final req = await client.postUrl(targetUri);
@@ -555,8 +555,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
     if (shareUrl == null) {
       try {
         final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 30)
-  
+          ..connectionTimeout = const Duration(seconds: 30);
+
         final req = await client.putUrl(Uri.parse('https://bashupload.com/$rawName'));
         req.contentLength = file.lengthSync();
         await req.addStream(file.openRead());
