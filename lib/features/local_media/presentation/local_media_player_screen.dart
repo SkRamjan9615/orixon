@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 import 'package:file_picker/file_picker.dart';
 
+
 import '../../../core/database/app_database.dart';
 import '../../../core/widgets/orixon_logo_back_button.dart';
 import '../../../core/providers/app_providers.dart';
@@ -37,6 +38,8 @@ class _LocalMediaPlayerScreenState
   static const _accent = Color(0xFF20C6B7);
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
+  static const MethodChannel _mediaChannel =
+      MethodChannel('com.example.orixon/player_controls');
 
   late final Player _player;
   late final VideoController _videoController;
@@ -164,21 +167,44 @@ class _LocalMediaPlayerScreenState
         setState(() => _position = position);
       }
       if (_hasSuccessfulLoad && !_isSwitching) _saveProgress();
+      _updateNativeMediaSession();
     });
 
     _durationSubscription = _player.stream.duration.listen((duration) {
       if (!mounted) return;
       setState(() => _duration = duration);
+      _updateNativeMediaSession();
     });
 
     _playingSubscription = _player.stream.playing.listen((playing) {
       if (!mounted) return;
       setState(() => _isPlaying = playing);
       if (playing) {
+        unawaited(_mediaChannel.invokeMethod('requestAudioFocus'));
         _scheduleHideControls();
       } else {
+        unawaited(_mediaChannel.invokeMethod('abandonAudioFocus'));
         _hideControlsTimer?.cancel();
         setState(() => _showControls = true);
+      }
+      _updateNativeMediaSession();
+    });
+
+    _mediaChannel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'pause':
+        case 'audioFocusLost':
+          await _player.pause();
+          break;
+        case 'play':
+          await _player.play();
+          break;
+        case 'next':
+          if (_hasNextVideo) await _changeVideo(_currentIndex + 1);
+          break;
+        case 'previous':
+          if (_hasPreviousVideo) await _changeVideo(_currentIndex - 1);
+          break;
       }
     });
 
@@ -207,6 +233,18 @@ class _LocalMediaPlayerScreenState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openVideo();
     });
+  }
+
+  void _updateNativeMediaSession() {
+    if (!mounted) return;
+    unawaited(
+      _mediaChannel.invokeMethod('updateMediaSession', {
+        'title': _currentVideo.fileName,
+        'playing': _isPlaying,
+        'durationMs': _duration.inMilliseconds,
+        'positionMs': _position.inMilliseconds,
+      }).catchError((_) {}),
+    );
   }
 
   Future<void> _loadPlayerUserSettings() async {
@@ -1207,6 +1245,8 @@ class _LocalMediaPlayerScreenState
   void dispose() {
     // Restore the app-wide edge-to-edge layout when leaving the player.
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    _mediaChannel.setMethodCallHandler(null);
+    unawaited(_mediaChannel.invokeMethod('releaseMediaSession').catchError((_) {}));
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
     _sysChannel.invokeMethod(
       'setPlayerScreenLocked',

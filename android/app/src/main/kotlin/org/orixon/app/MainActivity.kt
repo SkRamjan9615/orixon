@@ -29,6 +29,9 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.app.PendingIntent
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.app.PictureInPictureParams
 import android.util.Rational
 import android.os.Environment
@@ -217,6 +220,22 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
     private var wifiLock: WifiManager.WifiLock? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var playerControlChannel: MethodChannel? = null
+    private var mediaSession: MediaSession? = null
+    private var noisyReceiverRegistered = false
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                notifyPlayerControl("pause")
+            }
+        }
+    }
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS ||
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            notifyPlayerControl("audioFocusLost")
+        }
+    }
     private val thumbnailExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermissionResult: MethodChannel.Result? = null
@@ -225,6 +244,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     companion object {
         private const val CHANNEL = "com.example.orixon/local_media"
         private const val SYS_CHANNEL = "com.example.orixon/system_tools"
+        private const val PLAYER_CONTROL_CHANNEL = "com.example.orixon/player_controls"
         private const val WEBX_CHANNEL = "com.example.orixon/webx"
         private const val VIDEO_PERMISSION_REQUEST = 4101
         private const val STORAGE_PERMISSION_REQUEST = 4102
@@ -331,8 +351,120 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        registerNoisyReceiver()
         startFullAppGyroEngine()
         enableNetworkTurboMode()
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        try {
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(noisyReceiver, filter)
+            }
+            noisyReceiverRegistered = true
+        } catch (_: Throwable) {}
+    }
+
+    private fun notifyPlayerControl(action: String) {
+        mainHandler.post {
+            playerControlChannel?.invokeMethod(action, null)
+        }
+    }
+
+    private fun requestPlaybackAudioFocus(): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (_: Throwable) { false }
+    }
+
+    private fun abandonPlaybackAudioFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun ensureMediaSession() {
+        if (mediaSession != null) return
+        try {
+            val session = MediaSession(this, "ORIXON Media")
+            session.setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            session.setSessionActivity(
+                PendingIntent.getActivity(
+                    this,
+                    4107,
+                    Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+                )
+            )
+            session.setCallback(object : MediaSession.Callback() {
+                override fun onPlay() = notifyPlayerControl("play")
+                override fun onPause() = notifyPlayerControl("pause")
+                override fun onSkipToNext() = notifyPlayerControl("next")
+                override fun onSkipToPrevious() = notifyPlayerControl("previous")
+            })
+            session.isActive = true
+            mediaSession = session
+        } catch (_: Throwable) {}
+    }
+
+    private fun updateMediaSession(call: MethodCall) {
+        ensureMediaSession()
+        val session = mediaSession ?: return
+        try {
+            val title = call.argument<String>("title")?.takeIf { it.isNotBlank() } ?: "ORIXON"
+            val playing = call.argument<Boolean>("playing") ?: false
+            val duration = (call.argument<Number>("durationMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+            val position = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+            session.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "ORIXON")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
+                    .build()
+            )
+            val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            session.setPlaybackState(
+                PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(
+                        if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                        position,
+                        if (playing) 1.0f else 0.0f
+                    )
+                    .build()
+            )
+        } catch (_: Throwable) {}
+    }
+
+    private fun releaseMediaSession() {
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        } catch (_: Throwable) {}
+        mediaSession = null
     }
 
     override fun onResume() {
@@ -349,6 +481,12 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     override fun onDestroy() {
         stopVrGyroTracking()
         releaseNetworkTurboMode()
+        abandonPlaybackAudioFocus()
+        releaseMediaSession()
+        if (noisyReceiverRegistered) {
+            try { unregisterReceiver(noisyReceiver) } catch (_: Throwable) {}
+            noisyReceiverRegistered = false
+        }
         cleanupGyroObservers()
         super.onDestroy()
     }
@@ -931,6 +1069,26 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         }
         handleIncomingIntent(intent)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        playerControlChannel = MethodChannel(messenger, PLAYER_CONTROL_CHANNEL)
+        playerControlChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "requestAudioFocus" -> result.success(requestPlaybackAudioFocus())
+                "abandonAudioFocus" -> {
+                    abandonPlaybackAudioFocus()
+                    result.success(true)
+                }
+                "updateMediaSession" -> {
+                    updateMediaSession(call)
+                    result.success(true)
+                }
+                "releaseMediaSession" -> {
+                    releaseMediaSession()
+                    abandonPlaybackAudioFocus()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
