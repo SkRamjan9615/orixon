@@ -1292,8 +1292,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
             }
             final rootPath = await root.resolveSymbolicLinks();
             final file = File(requested);
-            if (!file.existsSync() || await FileSystemEntity.type(
-                    file.path, followLinks: false) != FileSystemEntityType.file) {
+            if (!file.existsSync() ||
+                await FileSystemEntity.type(file.path, followLinks: false) !=
+                    FileSystemEntityType.file) {
               req.response.statusCode = HttpStatus.notFound;
               await req.response.close();
               return;
@@ -1306,12 +1307,95 @@ class _FileHubScreenState extends State<FileHubScreen> {
             }
             final sharedFile = File(resolvedFile);
             final fileLength = await sharedFile.length();
-            var start = 0;
-            var end = fileLength - 1;
-            var statusCode = HttpStatus.ok;
+            var startByte = 0;
+            var endByte = fileLength - 1;
+            var responseStatus = HttpStatus.ok;
             final rangeHeader = req.headers.value(HttpHeaders.rangeHeader);
             if (rangeHeader != null) {
-              final match = RegExp(r'^bytes=(\\d*)-(\\d*)
+              final normalizedRange = rangeHeader.trim();
+              final match = RegExp(r'^bytes=([0-9]*)-([0-9]*)')
+                  .firstMatch(normalizedRange);
+              if (match == null ||
+                  match.end != normalizedRange.length ||
+                  fileLength == 0) {
+                req.response.statusCode =
+                    HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes */$fileLength',
+                );
+                await req.response.close();
+                return;
+              }
+              final first = match.group(1) ?? '';
+              final last = match.group(2) ?? '';
+              if (first.isEmpty) {
+                final suffixLength = int.tryParse(last);
+                if (suffixLength == null || suffixLength <= 0) {
+                  req.response.statusCode =
+                      HttpStatus.requestedRangeNotSatisfiable;
+                  req.response.headers.set(
+                    HttpHeaders.contentRangeHeader,
+                    'bytes */$fileLength',
+                  );
+                  await req.response.close();
+                  return;
+                }
+                startByte =
+                    (fileLength - suffixLength).clamp(0, fileLength).toInt();
+              } else {
+                startByte = int.tryParse(first) ?? fileLength;
+                endByte =
+                    last.isEmpty ? fileLength - 1 : (int.tryParse(last) ?? -1);
+              }
+              if (startByte >= fileLength || endByte < startByte) {
+                req.response.statusCode =
+                    HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes */$fileLength',
+                );
+                await req.response.close();
+                return;
+              }
+              endByte = endByte.clamp(0, fileLength - 1).toInt();
+              responseStatus = HttpStatus.partialContent;
+            }
+            req.response.statusCode = responseStatus;
+            req.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+            req.response.headers.set(
+              HttpHeaders.contentLengthHeader,
+              (endByte - startByte + 1).toString(),
+            );
+            if (responseStatus == HttpStatus.partialContent) {
+              req.response.headers.set(
+                HttpHeaders.contentRangeHeader,
+                'bytes $startByte-$endByte/$fileLength',
+              );
+            }
+            final extension = p.extension(resolvedFile).toLowerCase();
+            final mimeType = switch (extension) {
+              '.mp4' || '.m4v' => 'video/mp4',
+              '.mkv' => 'video/x-matroska',
+              '.webm' => 'video/webm',
+              '.mov' => 'video/quicktime',
+              '.mp3' => 'audio/mpeg',
+              '.m4a' => 'audio/mp4',
+              '.aac' => 'audio/aac',
+              '.flac' => 'audio/flac',
+              _ => 'application/octet-stream',
+            };
+            req.response.headers.set(HttpHeaders.contentTypeHeader, mimeType);
+            req.response.headers.set(
+              'content-disposition',
+              'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
+            );
+            req.response.headers.set('x-content-type-options', 'nosniff');
+            await req.response.addStream(
+              sharedFile.openRead(startByte, endByte + 1),
+            );
+            await req.response.close();
+            return;
           }
 
           if (req.method == 'POST' && req.uri.path == '/upload') {
