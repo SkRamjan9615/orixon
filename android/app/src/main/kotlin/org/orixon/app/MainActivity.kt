@@ -239,6 +239,17 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private var vrPitch = 0.0
     private var lastSensorTs = 0L
 
+    private fun hasMotionSensors(): Boolean {
+        return try {
+            val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+            sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun startVrGyroTracking() {
         try {
             if (sensorManager == null) {
@@ -934,6 +945,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
         MethodChannel(messenger, SYS_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "hasMotionSensors" -> result.success(hasMotionSensors())
                 "startVrGyro" -> {
                     startVrGyroTracking()
                     result.success(true)
