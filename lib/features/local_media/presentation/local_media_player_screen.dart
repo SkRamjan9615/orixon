@@ -322,8 +322,11 @@ class _LocalMediaPlayerScreenState
   }
 
   Future<void> _applyBrightnessTotal(double newBri) async {
-    // Android window brightness is a 0.0–1.0 value; expose it as 0–100%.
-    final clamped = newBri.clamp(0.0, 100.0);
+    // 0–100% controls real Android window brightness. 100–200% adds a
+    // restrained software lift over the video only; it cannot exceed the
+    // physical panel's luminance and is separate from HDR.
+    final clamped = newBri.clamp(0.0, 200.0);
+    final panelBrightness = clamped.clamp(0.0, 100.0);
     setState(() {
       _brightness = clamped;
       _activeSideIndicator = 'brightness';
@@ -336,7 +339,7 @@ class _LocalMediaPlayerScreenState
 
     try {
       await _sysChannel.invokeMethod('setWindowBrightness', {
-        'brightness': (clamped / 100.0).clamp(0.02, 1.0),
+        'brightness': (panelBrightness / 100.0).clamp(0.02, 1.0),
       });
     } catch (_) {}
   }
@@ -349,7 +352,7 @@ class _LocalMediaPlayerScreenState
         backgroundColor: const Color(0xFF0D172A),
         title: const Text('HDR Auto', style: TextStyle(color: Colors.white)),
         content: const Text(
-          'ORIXON does not apply artificial HDR filters. HDR output depends on the video source, decoder, Android version and display. Automatic HDR capability detection and device validation are still in development.',
+          'ORIXON does not apply artificial HDR filters. HDR output depends on the video source, decoder, Android version and display. True HDR requires HDR video metadata, a compatible decoder and video surface, and an HDR-capable display. Device capability detection and HDR output validation are still pending.',
           style: TextStyle(color: Colors.white70),
         ),
         actions: [
@@ -1252,7 +1255,7 @@ class _LocalMediaPlayerScreenState
                           final offsetMs = ((totalDx / size.width) * rangeMs).round();
                           _updateLiveSeekPreview(_panStartPosMs + offsetMs);
                         } else if (_panMode == 'brightness') {
-                          final deltaPct = (-details.delta.dy / (size.height * 0.65)) * 100.0;
+                          final deltaPct = (-details.delta.dy / (size.height * 0.65)) * 200.0;
                           _applyBrightnessTotal(_brightness + deltaPct);
                         } else if (_panMode == 'volume') {
                           final deltaPct = (-details.delta.dy / (size.height * 0.65)) * 200.0;
@@ -1293,7 +1296,23 @@ class _LocalMediaPlayerScreenState
                                 ),
                               )
                             : _isReady
-                                ? _buildVideoCanvas(currentFit.$2)
+                                ? Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Center(child: _buildVideoCanvas(currentFit.$2)),
+                                      if (_brightness > 100)
+                                        Positioned.fill(
+                                          child: IgnorePointer(
+                                            child: ColoredBox(
+                                              color: Colors.white.withValues(
+                                                alpha: ((_brightness - 100) / 100 * 0.28)
+                                                    .clamp(0.0, 0.28),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  )
                                 : const CircularProgressIndicator(color: _accent),
                       ),
                     ),
@@ -1344,8 +1363,10 @@ class _LocalMediaPlayerScreenState
                         isLeftPosition: false,
                         icon: Icons.wb_sunny_rounded,
                         value: _sideIndicatorValue,
-                        maxValue: 100.0,
-                        color: _accent,
+                        maxValue: 200.0,
+                        color: _sideIndicatorValue > 100
+                            ? const Color(0xFFF59E0B)
+                            : _accent,
                       ),
 
                     // TOP OVERLAY BAR: Back, Title, Transparent HDR & VR text, Lock, Audio, Subtitles, Aspect Ratio, Fullscreen
@@ -1401,13 +1422,13 @@ class _LocalMediaPlayerScreenState
                                     ),
                                     if (!_isLocked) ...[
                                       _buildTopTransparentTextBtn(
-                                        label: 'HDR Auto',
+                                        label: 'HDR Status',
                                         active: false,
                                         onTap: _showHdrInfo,
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
-                                        label: _vrLabels[_vrMode],
+                                        label: _vrMode == 0 ? 'VR Preview' : _vrLabels[_vrMode],
                                         active: _vrMode != 0,
                                         onTap: _cycleVrMode,
                                       ),
@@ -1495,8 +1516,19 @@ class _LocalMediaPlayerScreenState
                               child: SafeArea(
                                 top: false,
                                 child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
-                                  child: Column(
+                                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xC90A1220),
+                                      borderRadius: BorderRadius.circular(24),
+                                      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                                      boxShadow: const [
+                                        BoxShadow(color: Colors.black54, blurRadius: 28, offset: Offset(0, 10)),
+                                      ],
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                                      child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Row(
@@ -1655,6 +1687,8 @@ class _LocalMediaPlayerScreenState
                                         ],
                                       ),
                                     ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
