@@ -1087,7 +1087,7 @@ class _LocalMediaPlayerScreenState
           if (!_isLocked) _toggleMute();
         },
         const SingleActivator(LogicalKeyboardKey.keyH): () {
-          if (!_isLocked) _cycleHdrMode();
+          if (!_isLocked) _showHdrInfo();
         },
         const SingleActivator(LogicalKeyboardKey.keyV): () {
           if (!_isLocked) _cycleVrMode();
