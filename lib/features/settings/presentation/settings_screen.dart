@@ -343,7 +343,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 10)
-        ..badCertificateCallback = (_, _, _) => true;
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
@@ -374,7 +373,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 12)
-        ..badCertificateCallback = (_, _, _) => true;
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
