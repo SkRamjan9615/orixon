@@ -276,7 +276,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
                     ),
                   ),
                 ],
-                if (false && _showZappingBanner && currentChannel != null)
+                if (_showZappingBanner && currentChannel != null)
                   Positioned(
                     top: 58,
                     left: panels ? width * 0.25 : 0,
