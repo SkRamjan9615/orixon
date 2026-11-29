@@ -101,7 +101,7 @@ class _LocalMediaPlayerScreenState
   // Do not simulate HDR with a color matrix: that can distort SDR and HDR alike.
   // VR projection is not yet spherical; label the existing 2D effects honestly.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['VR Off', 'Motion View', 'SBS Preview'];
+  static const List<String> _vrLabels = ['VR Preview', 'Motion View (2D)', 'Stereo Preview (2D)'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
@@ -305,18 +305,22 @@ class _LocalMediaPlayerScreenState
     });
 
     try {
+      final dynamic nativePlayer = _player.platform;
       if (clamped <= 100.0) {
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': clamped.round(),
         });
-        await _player.setVolume(100.0);
+        await nativePlayer.setProperty('volume', '100');
       } else {
+        // Keep Android at hardware maximum and use MPV software gain.
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': 100,
         });
-        await _player.setVolume(clamped);
+        await nativePlayer.setProperty('volume-max', '200');
+        await nativePlayer.setProperty('volume', clamped.toStringAsFixed(1));
       }
     } catch (_) {
+      // Safe fallback if native software amplification is unavailable.
       await _player.setVolume(clamped.clamp(0.0, 100.0));
     }
   }
@@ -350,9 +354,9 @@ class _LocalMediaPlayerScreenState
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF0D172A),
-        title: const Text('HDR Auto', style: TextStyle(color: Colors.white)),
+        title: const Text('HDR Status', style: TextStyle(color: Colors.white)),
         content: const Text(
-          'ORIXON does not apply artificial HDR filters. HDR output depends on the video source, decoder, Android version and display. True HDR requires HDR video metadata, a compatible decoder and video surface, and an HDR-capable display. Device capability detection and HDR output validation are still pending.',
+          'HDR output is not yet verified. True HDR requires HDR video metadata, a compatible decoder and video surface, and an HDR-capable display. ORIXON does not fake HDR with colour filters. Automatic device capability detection and HDR output validation are still pending.',
           style: TextStyle(color: Colors.white70),
         ),
         actions: [
