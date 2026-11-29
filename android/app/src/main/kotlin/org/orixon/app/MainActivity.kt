@@ -327,9 +327,6 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startFullAppGyroEngine()
-        forceStartupVolumeTo75Percent()
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 150)
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 400)
         enableNetworkTurboMode()
     }
 
