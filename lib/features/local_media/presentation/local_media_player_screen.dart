@@ -290,7 +290,7 @@ class _LocalMediaPlayerScreenState
 
   Future<void> _initDeviceVolumeSync() async {
     try {
-      final devVol = await _sysChannel.invokeMethod<int>('getDeviceVolumePercent');
+      final devVol = await _sysChannel.invokeMethod<num>('getDeviceVolumePercent');
       if (devVol != null && mounted) {
         setState(() => _volume = devVol.toDouble().clamp(0.0, 100.0));
       }
