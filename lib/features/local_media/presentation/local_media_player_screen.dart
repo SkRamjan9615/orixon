@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
+import 'package:file_picker/file_picker.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/widgets/orixon_logo_back_button.dart';
@@ -42,6 +43,8 @@ class _LocalMediaPlayerScreenState
   late MediaFile _currentVideo;
   int _currentIndex = 0;
   bool _isSwitching = false;
+  double _subtitleDelaySeconds = 0.0;
+  double _audioDelaySeconds = 0.0;
 
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
@@ -728,6 +731,77 @@ class _LocalMediaPlayerScreenState
     await _player.setVolume(_isMuted ? 0.0 : (_volume > 100.0 ? _volume : 100.0));
   }
 
+  Widget _buildSyncControl({
+    required String label,
+    required String value,
+    required VoidCallback onDecrease,
+    required VoidCallback onIncrease,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$label  $value',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Decrease $label',
+            onPressed: onDecrease,
+            icon: const Icon(Icons.remove_circle_outline, color: Colors.white70),
+          ),
+          IconButton(
+            tooltip: 'Increase $label',
+            onPressed: onIncrease,
+            icon: const Icon(Icons.add_circle_outline, color: _accent),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _adjustSubtitleDelay(double delta) async {
+    final next = (_subtitleDelaySeconds + delta).clamp(-10.0, 10.0);
+    setState(() => _subtitleDelaySeconds = next);
+    try {
+      final dynamic nativePlayer = _player.platform;
+      await nativePlayer.setProperty('sub-delay', next.toStringAsFixed(2));
+    } catch (_) {}
+  }
+
+  Future<void> _adjustAudioDelay(double delta) async {
+    final next = (_audioDelaySeconds + delta).clamp(-2.0, 2.0);
+    setState(() => _audioDelaySeconds = next);
+    try {
+      final dynamic nativePlayer = _player.platform;
+      await nativePlayer.setProperty('audio-delay', next.toStringAsFixed(2));
+    } catch (_) {}
+  }
+
+  Future<void> _pickExternalSubtitle(BuildContext sheetContext) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['srt', 'ass', 'vtt'],
+      );
+      final path = result?.files.single.path;
+      if (path == null || path.isEmpty) return;
+      await _player.setSubtitleTrack(SubtitleTrack.uri(path));
+      if (mounted && sheetContext.mounted) Navigator.pop(sheetContext);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load subtitle file: $error')),
+      );
+    }
+  }
+
   void _showAudioTrackSheet() {
     _revealControlsAndResetTimer();
     final audioTracks = _tracks.audio;
@@ -755,6 +829,13 @@ class _LocalMediaPlayerScreenState
                 ),
               ),
               const SizedBox(height: 12),
+              _buildSyncControl(
+                label: 'Audio Delay',
+                value: '${(_audioDelaySeconds * 1000).round()} ms',
+                onDecrease: () => _adjustAudioDelay(-0.1),
+                onIncrease: () => _adjustAudioDelay(0.1),
+              ),
+              const Divider(color: Colors.white12),
               if (audioTracks.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
@@ -837,6 +918,22 @@ class _LocalMediaPlayerScreenState
                 ),
               ),
               const SizedBox(height: 12),
+              _buildSyncControl(
+                label: 'Subtitle Delay',
+                value: '${_subtitleDelaySeconds.toStringAsFixed(1)} s',
+                onDecrease: () => _adjustSubtitleDelay(-0.5),
+                onIncrease: () => _adjustSubtitleDelay(0.5),
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.add_to_drive_rounded, color: _accent),
+                title: const Text(
+                  'Load External Subtitle (.srt, .ass, .vtt)',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () => _pickExternalSubtitle(sheetCtx),
+              ),
+              const Divider(color: Colors.white12),
               ListTile(
                 dense: true,
                 leading: Icon(
@@ -1374,6 +1471,53 @@ class _LocalMediaPlayerScreenState
 
                     if (_isDraggingSlider || _isHoldSlideSeeking)
                       _buildLiveSeekPreviewOverlay(),
+
+                    if (_hasNextVideo &&
+                        _duration > const Duration(seconds: 20) &&
+                        _position >= _duration - const Duration(seconds: 10) &&
+                        _position < _duration &&
+                        _isPlaying &&
+                        !_isSwitching)
+                      Positioned(
+                        right: 20,
+                        bottom: 108,
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.58),
+                          borderRadius: BorderRadius.circular(24),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () => _changeVideo(_currentIndex + 1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                  color: _accent.withValues(alpha: 0.72),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.skip_next_rounded,
+                                      color: _accent, size: 20),
+                                  SizedBox(width: 7),
+                                  Text(
+                                    'Next Episode',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
 
                     if (_isHolding2x)
                       Positioned(
