@@ -21,7 +21,7 @@ import '../../webx/presentation/webx_browser_screen.dart';
 
 class OsTokens {
   static const Color bgBase = Colors.transparent;
-  static const Color surface = Color(0xFF0C1526);
+  static const Color surface = Color(0xFF101A2A);
   static const Color cyan = Color(0xFF20C6B7);
   static const Color purple = Color(0xFFD552FF);
   static const Color gold = Color(0xFFD6AE58);
@@ -825,7 +825,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             letterSpacing: 3.5,
             color: Colors.white,
             shadows: const [
-              Shadow(color: Color(0xFF38BDF8), blurRadius: 16),
+              Shadow(color: Color(0xFF20C6B7), blurRadius: 16),
             ],
           ),
         ),
@@ -1024,7 +1024,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       (
         'Settings',
         Icons.settings,
-        Color(0xFF38BDF8),
+        Color(0xFF20C6B7),
         'ADVANCED SETTINGS • Picture, Audio & System',
       ),
     ];
@@ -1531,7 +1531,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             if (items.isEmpty) {
               return Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0C1526).withValues(alpha: 0.65),
+                  color: const Color(0xFF101A2A).withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white10),
                 ),
@@ -1874,7 +1874,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             if (items.isEmpty) {
               return Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0C1526).withValues(alpha: 0.65),
+                  color: const Color(0xFF101A2A).withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white10),
                 ),
@@ -2417,7 +2417,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                   color: const Color(0xFF081120),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: const Color(0xFF38BDF8).withValues(alpha: 0.55),
+                    color: const Color(0xFF20C6B7).withValues(alpha: 0.55),
                     width: 1.4,
                   ),
                 ),
@@ -2645,7 +2645,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF38BDF8),
+                            color: Color(0xFF20C6B7),
                             letterSpacing: 1.4,
                             decoration: TextDecoration.none,
                           ),
@@ -2896,7 +2896,7 @@ class _LogoPainter extends CustomPainter {
       c,
       r,
       Paint()
-        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.25)
+        ..color = const Color(0xFF20C6B7).withValues(alpha: 0.25)
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke * 1.35
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
@@ -2910,11 +2910,11 @@ class _LogoPainter extends CustomPainter {
       ..shader = const SweepGradient(
         colors: [
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
           Color(0xFF0284C7),
           Color(0xFF0369A1),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0284C7),
         ],
       ).createShader(rect);
@@ -3200,7 +3200,7 @@ class _RealTimeUniversalSearchBody extends StatefulWidget {
 
 class _RealTimeUniversalSearchBodyState
     extends State<_RealTimeUniversalSearchBody> {
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   final TextEditingController _ctrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
 
@@ -3664,8 +3664,8 @@ class _RealTimeUniversalSearchBodyState
                           ListTile(
                             dense: true,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            tileColor: const Color(0xFF38BDF8).withValues(alpha: 0.12),
-                            leading: const Icon(Icons.language_rounded, color: Color(0xFF38BDF8), size: 20),
+                            tileColor: const Color(0xFF20C6B7).withValues(alpha: 0.12),
+                            leading: const Icon(Icons.language_rounded, color: Color(0xFF20C6B7), size: 20),
                             title: Text(
                               _query.contains('.')
                                   ? 'Open Website "${_query.trim()}"'
@@ -3680,7 +3680,7 @@ class _RealTimeUniversalSearchBodyState
                               'Tap to open website directly in WebX Browser',
                               style: TextStyle(color: Colors.white54, fontSize: 11),
                             ),
-                            trailing: const Icon(Icons.open_in_new_rounded, color: Color(0xFF38BDF8), size: 18),
+                            trailing: const Icon(Icons.open_in_new_rounded, color: Color(0xFF20C6B7), size: 18),
                             onTap: () {
                               final raw = _query.trim();
                               final site = raw.contains('.')
