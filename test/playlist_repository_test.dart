@@ -754,6 +754,47 @@ https://example.com/new-global.m3u8
     });
 
     test(
+      'remote import never changes a custom playlist channel by name alone',
+      () async {
+        final remoteId = await database.into(database.playlists).insert(
+          PlaylistsCompanion.insert(
+            name: 'Remote IPTV',
+            sourceUrlOrPath: 'https://example.com/remote.m3u',
+          ),
+        );
+        final customId = await addPlaylist('Custom IPTV');
+        final categoryId = await addCategory('General');
+
+        final customChannelId = await addChannel(
+          name: 'Same Channel Name',
+          url: 'https://custom.example.com/original.m3u8',
+          categoryId: categoryId,
+          number: 1,
+          playlistId: customId,
+        );
+
+        await repository.importM3u(
+          playlistId: remoteId,
+          content: '''
+#EXTM3U
+#EXTINF:-1 tvg-id="remote-id" group-title="General",Same Channel Name
+https://remote.example.com/new.m3u8
+''',
+        );
+
+        final customChannel = await (database.select(database.channels)
+              ..where((t) => t.id.equals(customChannelId)))
+            .getSingle();
+
+        expect(
+          customChannel.primaryUrl,
+          'https://custom.example.com/original.m3u8',
+        );
+        expect(customChannel.categoryId, categoryId);
+      },
+    );
+
+    test(
       're-importing the same M3U does not create duplicate channels',
       () async {
         final playlistId = await addPlaylist('Idempotent Playlist');

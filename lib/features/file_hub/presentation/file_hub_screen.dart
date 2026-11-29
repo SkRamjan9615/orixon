@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,31 +12,32 @@ import '../../../core/database/app_database.dart';
 import '../../live_tv/data/repositories/playlist_repository.dart';
 import '../../local_media/presentation/local_media_player_screen.dart';
 import 'file_hub_services.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 
 class FileHubScreen extends StatefulWidget {
-  const FileHubScreen({super.key, this.database, this.initialShareFilePath, this.initialDirectoryPath, this.pickFileMode = false});
+  const FileHubScreen({super.key, this.database, this.initialShareFilePath, this.initialDirectoryPath, this.pickFileMode = false, this.onBack});
   final AppDatabase? database;
   final String? initialShareFilePath;
   final String? initialDirectoryPath;
   final bool pickFileMode;
+  final VoidCallback? onBack;
 
   @override
   State<FileHubScreen> createState() => _FileHubScreenState();
 }
 
 enum _FileSection {
-  explorer('Storage Explorer', 'Browse folders & USB drives', Icons.folder_open_rounded, Color(0xFF26E7FF)),
-  downloads('Downloads', 'Downloaded files & videos', Icons.download_rounded, Color(0xFF34D399)),
-  videos('Videos & Movies', '4K, HD & local video files', Icons.movie_creation_outlined, Color(0xFFD552FF)),
-  audio('Audio & Music', 'MP3, FLAC, AAC & soundtracks', Icons.headphones_rounded, Color(0xFFF59E0B)),
-  images('Pictures & Art', 'Photos, wallpapers & covers', Icons.image_outlined, Color(0xFFEC4899)),
-  apks('Apps (APK)', 'Android packages & installers', Icons.android_rounded, Color(0xFF10B981)),
-  archives('ZIP & Playlists', 'Extract .ZIP or import .M3U8', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
-  shareHub('Universal Share Hub', 'Nearby, Orixon Beam, Wi-Fi & FTP', Icons.hub_rounded, Color(0xFF26E7FF));
+  explorer('Internal Storage', Icons.folder_open_rounded, Color(0xFF38BDF8)),
+  downloads('Downloads', Icons.download_rounded, Color(0xFF34D399)),
+  videos('Videos & Movies', Icons.movie_creation_outlined, Color(0xFFD552FF)),
+  audio('Audio & Music', Icons.headphones_rounded, Color(0xFFF59E0B)),
+  images('Pictures & Art', Icons.image_outlined, Color(0xFFEC4899)),
+  apks('Apps (APK)', Icons.android_rounded, Color(0xFF10B981)),
+  archives('ZIP & Playlists', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
+  shareHub('Universal Share Hub', Icons.hub_rounded, Color(0xFF38BDF8));
 
-  const _FileSection(this.title, this.subtitle, this.icon, this.color);
+  const _FileSection(this.title, this.icon, this.color);
   final String title;
-  final String subtitle;
   final IconData icon;
   final Color color;
 }
@@ -66,7 +68,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
   static const MethodChannel _sysChannel = MethodChannel('com.example.orixon/system_tools');
   static const Color _bg = Colors.transparent;
   static const Color _surface = Color(0xFF0C1526);
-  static const Color _cyan = Color(0xFF26E7FF);
+  static const Color _cyan = Color(0xFF38BDF8);
   static const Color _gold = Color(0xFFF59E0B);
 
   _FileSection _activeSection = _FileSection.explorer;
@@ -74,7 +76,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
   String _searchQuery = '';
   bool _gridView = false;
   bool _showHidden = false;
-  bool _hasAllFilesAccess = true;
+  bool _hasAllFilesAccess = false;
   bool _isLoading = true;
 
   List<_StorageVolumeInfo> _volumes = [];
@@ -84,14 +86,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
   bool _clipboardIsCut = false;
 
   HttpServer? _httpShareServer;
-  ServerSocket? _ftpServer;
   RawDatagramSocket? _lanRadarSocket;
   Timer? _lanBroadcastTimer;
   String _localIp = '127.0.0.1';
   final int _httpPort = 8888;
-  final int _ftpPort = 2121;
   bool _httpShareRunning = false;
-  bool _ftpRunning = false;
+  bool _shareHubEnabled = true;
+  Timer? _shareAutoStopTimer;
+  String? _httpShareToken;
   bool _lanRadarRunning = false;
   final Map<String, _LanPeer> _lanPeers = {};
   final TextEditingController _searchController = TextEditingController();
@@ -124,8 +126,56 @@ class _FileHubScreenState extends State<FileHubScreen> {
     _lanBroadcastTimer?.cancel();
     _lanRadarSocket?.close();
     _httpShareServer?.close(force: true);
-    _ftpServer?.close();
+    _shareAutoStopTimer?.cancel();
     super.dispose();
+  }
+
+  List<_FileSection> get _visibleSections => _FileSection.values.where((section) {
+    if (section == _FileSection.videos ||
+        section == _FileSection.audio ||
+        section == _FileSection.images) {
+      return false;
+    }
+    if (section == _FileSection.shareHub) return _shareHubEnabled;
+    return true;
+  }).toList(growable: false);
+
+  void _handleFileHubBack() {
+    if (_selectedPaths.isNotEmpty) {
+      setState(_selectedPaths.clear);
+      return;
+    }
+    if (_activeSection != _FileSection.explorer) {
+      setState(() => _activeSection = _FileSection.explorer);
+      _loadEntries();
+      return;
+    }
+    final volume = _volumes
+        .where((item) =>
+            p.equals(p.normalize(item.path), p.normalize(_currentPath)) ||
+            p.isWithin(item.path, _currentPath))
+        .fold<_StorageVolumeInfo?>(
+          null,
+          (best, item) => best == null || item.path.length > best.path.length
+              ? item
+              : best,
+        );
+    final rootPath = volume?.path ?? (_volumes.isNotEmpty ? _volumes.first.path : _currentPath);
+    final parent = p.dirname(_currentPath);
+    if (!p.equals(p.normalize(_currentPath), p.normalize(rootPath)) &&
+        (p.equals(p.normalize(parent), p.normalize(rootPath)) ||
+            p.isWithin(rootPath, parent)) &&
+        Directory(parent).existsSync()) {
+      setState(() => _currentPath = parent);
+      _loadEntries();
+      return;
+    }
+    final onBack = widget.onBack;
+    if (onBack != null) {
+      onBack();
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   Future<void> _initFileHub() async {
@@ -142,29 +192,55 @@ class _FileHubScreenState extends State<FileHubScreen> {
     try {
       final rows = await db.select(db.appSettings).get();
       for (final r in rows) {
-        if (r.key.endsWith('Auto-start FTP Server') && r.value == 'true' && !_ftpRunning) {
-          unawaited(_toggleFtpServer(true));
-        } else if (r.key.endsWith('Auto-start Wi-Fi Share') && r.value == 'true' && !_httpShareRunning) {
-          unawaited(_toggleHttpShare(true));
+        if (r.key == 'System & Advanced::Share Hub module') {
+          _shareHubEnabled = r.value != 'false';
         } else if (r.key.endsWith('Show hidden files')) {
           _showHidden = r.value == 'true';
         }
+      }
+      if (!_shareHubEnabled && _activeSection == _FileSection.shareHub) {
+        _activeSection = _FileSection.explorer;
+        _selectedPaths.clear();
       }
     } catch (_) {}
   }
 
   Future<void> _detectLocalIp() async {
     try {
-      final ifaces = await NetworkInterface.list(type: InternetAddressType.IPv4, includeLoopback: false);
+      final ifaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
       for (final iface in ifaces) {
         for (final addr in iface.addresses) {
-          if (!addr.isLoopback && (addr.address.startsWith('192.168.') || addr.address.startsWith('10.') || addr.address.startsWith('172.'))) {
+          if (!addr.isLoopback &&
+              (addr.address.startsWith('192.168.') ||
+                  addr.address.startsWith('10.') ||
+                  addr.address.startsWith('172.'))) {
             _localIp = addr.address;
             return;
           }
         }
       }
     } catch (_) {}
+    if (Platform.isAndroid) {
+      try {
+        _localIp = await _sysChannel.invokeMethod<String>('getLocalWifiIp') ??
+            '127.0.0.1';
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _openHotspotSettings() async {
+    if (!Platform.isAndroid) {
+      _showSnack('Hotspot settings are available on Android devices.');
+      return;
+    }
+    try {
+      await _sysChannel.invokeMethod('openHotspotSettings');
+    } catch (error) {
+      _showSnack('Could not open hotspot settings: $error');
+    }
   }
 
   Future<void> _checkStorageAccessAndVolumes() async {
@@ -186,17 +262,75 @@ class _FileHubScreenState extends State<FileHubScreen> {
       } catch (_) {}
     }
     if (_volumes.isEmpty) {
-      final p0 = Directory('/storage/emulated/0').existsSync() ? '/storage/emulated/0' : Directory.current.path;
-      _volumes = [_StorageVolumeInfo(name: 'Internal Storage', path: p0, totalBytes: 64 << 30, freeBytes: 24 << 30)];
+      final p0 = Directory('/storage/emulated/0').existsSync()
+          ? '/storage/emulated/0'
+          : Directory.current.path;
+      var totalBytes = 0;
+      var freeBytes = 0;
+      if (Platform.isAndroid) {
+        try {
+          final stats = await _sysChannel.invokeMethod<Map<dynamic, dynamic>>(
+            'getRealStorageStats',
+          );
+          totalBytes = (stats?['totalBytes'] as num?)?.toInt() ?? 0;
+          freeBytes = (stats?['availableBytes'] as num?)?.toInt() ?? 0;
+        } catch (_) {}
+      }
+      _volumes = [
+        _StorageVolumeInfo(
+          name: 'Internal Storage',
+          path: p0,
+          totalBytes: totalBytes,
+          freeBytes: freeBytes,
+        ),
+      ];
     }
     if (!Directory(_currentPath).existsSync()) _currentPath = _volumes.first.path;
+  }
+
+  Future<void> _chooseAccessibleFolder() async {
+    try {
+      final selectedPath = await FilePicker.getDirectoryPath(
+        dialogTitle: 'Choose a folder for ORIXON File Hub',
+        initialDirectory: Directory(_currentPath).existsSync()
+            ? _currentPath
+            : Directory.current.path,
+      );
+      if (selectedPath == null || !mounted) return;
+      final selectedDirectory = Directory(selectedPath);
+      if (!await selectedDirectory.exists()) {
+        _showSnack('The selected folder is no longer available.');
+        return;
+      }
+      setState(() {
+        _currentPath = selectedDirectory.path;
+        _volumes = [
+          _StorageVolumeInfo(
+            name: p.basename(selectedDirectory.path).isEmpty
+                ? selectedDirectory.path
+                : p.basename(selectedDirectory.path),
+            path: selectedDirectory.path,
+            totalBytes: 0,
+            freeBytes: 0,
+          ),
+        ];
+        _activeSection = _FileSection.explorer;
+        _selectedPaths.clear();
+      });
+      await _loadEntries();
+    } catch (error) {
+      _showSnack('Could not open the selected folder: $error');
+    }
   }
 
   Future<void> _requestFullStoragePermission() async {
     if (!Platform.isAndroid) return;
     try {
-      await _sysChannel.invokeMethod('requestAllFilesPermission');
-      await Future<void>.delayed(const Duration(seconds: 1));
+      await _sysChannel.invokeMethod<bool>(
+        'requestModulePermission',
+        {'module': 'file'},
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
       await _checkStorageAccessAndVolumes();
       await _loadEntries();
     } catch (_) {}
@@ -341,21 +475,145 @@ class _FileHubScreenState extends State<FileHubScreen> {
         return;
       }
       if (ext == '.zip') {
-        final targetDir = Directory(p.join(p.dirname(entity.path), p.basenameWithoutExtension(entity.path)));
-        try {
-          final count = await PureDartZipEngine.extractZip(entity, targetDir);
-          _showSnack('Extracted $count files to ${targetDir.path}');
-          await _loadEntries();
-        } catch (e) { _showSnack('ZIP extract error: $e'); }
+        await _showZipExtractionOptions(entity);
         return;
       }
-      if (ext == '.m3u' || ext == '.m3u8') {
-        await _importM3uToLiveTv(entity);
+      if (const {
+        '.txt', '.json', '.srt', '.vtt', '.m3u', '.m3u8', '.log', '.csv',
+      }.contains(ext)) {
+        if (ext == '.m3u' || ext == '.m3u8') {
+          await _importM3uToLiveTv(entity);
+        } else {
+          await _showTextFile(entity);
+        }
         return;
       }
       if (Platform.isAndroid) {
         await _sysChannel.invokeMethod('openFileExternal', {'path': entity.path, 'mimeType': ext == '.apk' ? 'application/vnd.android.package-archive' : '*/*'});
       }
+    }
+  }
+
+  Future<void> _showZipExtractionOptions(File zipFile) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Extract Archive',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded, color: _cyan),
+              title: const Text('Extract Here'),
+              subtitle: const Text('Use the current folder'),
+              onTap: () => Navigator.pop(context, 'here'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_rounded, color: _cyan),
+              title: const Text('Extract to New Folder'),
+              subtitle: const Text('Create a folder named after the archive'),
+              onTap: () => Navigator.pop(context, 'new'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_rounded, color: _cyan),
+              title: const Text('Choose Destination'),
+              subtitle: const Text('Select another destination folder'),
+              onTap: () => Navigator.pop(context, 'choose'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    Directory? target;
+    if (choice == 'here') {
+      target = Directory(p.dirname(zipFile.path));
+    } else if (choice == 'new') {
+      target = Directory(
+        p.join(p.dirname(zipFile.path), p.basenameWithoutExtension(zipFile.path)),
+      );
+    } else {
+      final path = await FilePicker.getDirectoryPath(
+        dialogTitle: 'Choose ZIP extraction destination',
+      );
+      if (path != null) target = Directory(path);
+    }
+    if (target == null || !mounted) return;
+    await _extractZipWithProgress(zipFile, target);
+  }
+
+  Future<void> _extractZipWithProgress(File zipFile, Directory target) async {
+    final progress = ValueNotifier<double>(0);
+    final dialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('Extracting Archive'),
+        content: ValueListenableBuilder<double>(
+          valueListenable: progress,
+          builder: (_, value, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(value: value == 0 ? null : value),
+              const SizedBox(height: 10),
+              Text('${(value * 100).round()}%'),
+              const SizedBox(height: 6),
+              Text(
+                target.path,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    try {
+      final count = await PureDartZipEngine.extractZip(
+        zipFile,
+        target,
+        onProgress: (current, total) {
+          if (total > 0) progress.value = current / total;
+        },
+      );
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      await dialog;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Extracted $count files.'),
+            action: SnackBarAction(
+              label: 'OPEN FOLDER',
+              onPressed: () {
+                setState(() {
+                  _activeSection = _FileSection.explorer;
+                  _currentPath = target.path;
+                });
+                _loadEntries();
+              },
+            ),
+          ),
+        );
+        await _loadEntries();
+      }
+    } catch (error) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+      await dialog;
+      if (mounted) _showSnack('ZIP extract error: $error');
+    } finally {
+      progress.dispose();
     }
   }
 
@@ -419,6 +677,177 @@ class _FileHubScreenState extends State<FileHubScreen> {
     await _loadEntries();
   }
 
+  Future<void> _createNewFolder() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _surface,
+        title: const Text('New Folder'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Folder name'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCEL')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('CREATE'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty || !mounted) return;
+    if (name.contains('/') || name.contains('\\') || name == '.' || name == '..') {
+      _showSnack('Invalid folder name.');
+      return;
+    }
+    try {
+      final folder = Directory(p.join(_currentPath, name));
+      if (await folder.exists()) {
+        _showSnack('A folder with that name already exists.');
+        return;
+      }
+      await folder.create();
+      await _loadEntries();
+      _showSnack('Folder created.');
+    } catch (error) {
+      _showSnack('Could not create folder: $error');
+    }
+  }
+
+  Future<bool> _filesHaveSameContent(File first, File second) async {
+    try {
+      final firstLength = await first.length();
+      if (firstLength != await second.length() || firstLength > 64 * 1024 * 1024) {
+        return false;
+      }
+      final aa = await first.readAsBytes();
+      final bb = await second.readAsBytes();
+      if (aa.length != bb.length) return false;
+      for (var i = 0; i < aa.length; i++) {
+        if (aa[i] != bb[i]) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _findDuplicateFiles() async {
+    final root = Directory(_currentPath);
+    if (!await root.exists()) return;
+    _showSnack('Scanning current folder for duplicate files...');
+    final bySize = <int, List<File>>{};
+    var scanned = 0;
+    try {
+      await for (final entity in root.list(recursive: true, followLinks: false)) {
+        if (entity is! File ||
+            FileSystemEntity.typeSync(entity.path, followLinks: false) !=
+                FileSystemEntityType.file) {
+          continue;
+        }
+        scanned++;
+        if (scanned > 5000) break;
+        final size = await entity.length();
+        if (size > 0 && size <= 64 * 1024 * 1024) {
+          bySize.putIfAbsent(size, () => []).add(entity);
+        }
+      }
+      final groups = <List<File>>[];
+      for (final files in bySize.values.where((items) => items.length > 1)) {
+        final remaining = [...files];
+        while (remaining.length > 1) {
+          final first = remaining.removeAt(0);
+          final duplicates = <File>[first];
+          for (final candidate in [...remaining]) {
+            if (await _filesHaveSameContent(first, candidate)) {
+              duplicates.add(candidate);
+              remaining.remove(candidate);
+            }
+          }
+          if (duplicates.length > 1) groups.add(duplicates);
+        }
+      }
+      if (!mounted) return;
+      final groupSizes = <int>[];
+      for (final group in groups) {
+        groupSizes.add(await group.first.length());
+      }
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: _surface,
+          title: const Text('Duplicate Files'),
+          content: SizedBox(
+            width: 480,
+            height: 420,
+            child: groups.isEmpty
+                ? const Center(child: Text('No identical files found in this folder.'))
+                : ListView(
+                    children: [
+                      for (var i = 0; i < groups.length; i++) ...[
+                        Text(
+                          'Group ${i + 1} • ${_formatBytes(groupSizes[i])}',
+                          style: const TextStyle(color: _cyan, fontWeight: FontWeight.w800),
+                        ),
+                        for (final file in groups[i])
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.insert_drive_file_outlined),
+                            title: Text(p.basename(file.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(file.path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                    ],
+                  ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CLOSE')),
+          ],
+        ),
+      );
+    } catch (error) {
+      _showSnack('Duplicate scan failed: $error');
+    }
+  }
+
+  Future<void> _showTextFile(File file) async {
+    try {
+      if (await file.length() > 2 * 1024 * 1024) {
+        _showSnack('Text preview is limited to 2 MB.');
+        return;
+      }
+      final content = await file.readAsString();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: _surface,
+          title: Text(p.basename(file.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+          content: SizedBox(
+            width: 620,
+            height: 520,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                content,
+                style: const TextStyle(color: Colors.white70, fontFamily: 'monospace', fontSize: 12),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CLOSE')),
+          ],
+        ),
+      );
+    } catch (error) {
+      _showSnack('Could not open text file: $error');
+    }
+  }
+
   Future<void> _cleanJunkFiles() async {
     int count = 0;
     try {
@@ -452,7 +881,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
             SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Global Cloud Share (Send & Receive)',
+                'Cloud Relay (Send & Receive)',
                 style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800),
               ),
             ),
@@ -513,7 +942,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     if (filePath == null || !File(filePath).existsSync()) {
       try {
         final picked = await FilePicker.pickFiles();
-        if (picked != null && picked.isNotEmpty && picked.first.path != null) {
+        if (picked.isNotEmpty && picked.first.path != null) {
           filePath = picked.first.path!;
         }
       } catch (_) {}
@@ -523,63 +952,49 @@ class _FileHubScreenState extends State<FileHubScreen> {
       return;
     }
 
+    const maxCloudUploadBytes = 100 * 1024 * 1024;
     final file = File(filePath);
-    final rawName = p.basename(filePath).replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final code6 = (100000 + (DateTime.now().millisecondsSinceEpoch % 900000)).toString();
-    final binId = 'orx$code6';
+    final fileLength = await file.length();
+    if (fileLength <= 0 || fileLength > maxCloudUploadBytes) {
+      _showSnack('Cloud sharing supports files up to 100 MB.');
+      return;
+    }
 
-    _showSnack('Uploading $rawName...');
+    final rawName = p.basename(filePath)
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    // A six-digit timestamp is guessable. Use a 192-bit random share token.
+    final shareCode = _newShareToken();
+    final binId = 'orx$shareCode';
+    final targetUri = Uri.https('filebin.net', '/$binId/$rawName');
+
+    _showSnack('Uploading $rawName to external relay...');
     String? shareUrl;
-
-    // Primary Unblocked Global Cloud Relay: filebin.net (works across Jio/Airtel/Wi-Fi/Worldwide)
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
     try {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30)
-        ..badCertificateCallback = (_, _, _) => true;
-      final targetUri = Uri.parse('https://filebin.net/$binId/$rawName');
       final req = await client.postUrl(targetUri);
       req.headers.set('User-Agent', 'Orixon/1.0');
       req.headers.set('cid', binId);
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/octet-stream');
-      req.contentLength = file.lengthSync();
+      req.contentLength = fileLength;
       await req.addStream(file.openRead());
-      final resp = await req.close();
+      final resp = await req.close().timeout(const Duration(minutes: 3));
       await resp.drain<void>();
-      client.close();
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
-        shareUrl = 'https://filebin.net/$binId/$rawName';
+        shareUrl = targetUri.toString();
+      } else {
+        throw HttpException('Cloud relay returned HTTP ${resp.statusCode}.');
       }
-    } catch (_) {}
-
-    // Fallback Relay 2: bashupload.com
-    if (shareUrl == null) {
-      try {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 30)
-          ..badCertificateCallback = (_, _, _) => true;
-        final req = await client.putUrl(Uri.parse('https://bashupload.com/$rawName'));
-        req.contentLength = file.lengthSync();
-        await req.addStream(file.openRead());
-        final resp = await req.close();
-        final text = await utf8.decoder.bind(resp).join();
-        client.close();
-        final m = RegExp(r'https://bashupload\.com/\S+').firstMatch(text);
-        if (m != null) {
-          shareUrl = m.group(0);
-        }
-      } catch (_) {}
-    }
-
-    // Fallback Relay 3: Local Wi-Fi HTTP Direct Link (always works offline/LAN)
-    if (shareUrl == null) {
-      if (!_httpShareRunning) {
-        await _toggleHttpShare(true);
-      }
-      shareUrl = 'http://$_localIp:$_httpPort';
+    } catch (e) {
+      _showSnack('Cloud upload failed. Use Wi-Fi Share for local transfer. ($e)');
+      return;
+    } finally {
+      client.close(force: true);
     }
 
     if (!mounted) return;
-    await Clipboard.setData(ClipboardData(text: shareUrl));
+    final completedShareUrl = shareUrl;
+    await Clipboard.setData(ClipboardData(text: completedShareUrl));
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -616,17 +1031,17 @@ class _FileHubScreenState extends State<FileHubScreen> {
               child: Column(
                 children: [
                   const Text(
-                    '6-DIGIT RECEIVE CODE (ORIXON TO ORIXON)',
+                    'SECURE RECEIVE CODE (KEEP PRIVATE)',
                     style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
                   SelectableText(
-                    '$code6|$rawName',
+                    '$shareCode|$rawName',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
+                      fontSize: 13,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 1.5,
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ],
@@ -647,7 +1062,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 border: Border.all(color: Colors.white24),
               ),
               child: SelectableText(
-                shareUrl!,
+                completedShareUrl,
                 style: const TextStyle(
                   color: Color(0xFF38BDF8),
                   fontWeight: FontWeight.w800,
@@ -667,7 +1082,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     );
   }
 
-    Future<void> _receiveFileFromLinkDialog() async {
+  Future<void> _receiveFileFromLinkDialog() async {
     final ctrl = TextEditingController();
     if (!mounted) return;
     final rawInput = await showDialog<String>(
@@ -679,7 +1094,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           side: const BorderSide(color: Color(0xFF38BDF8)),
         ),
         title: const Text(
-          'Receive File (Enter Code or Link)',
+          'Receive File (Enter Secure Code or Link)',
           style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800),
         ),
         content: TextField(
@@ -687,8 +1102,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
           autofocus: true,
           style: const TextStyle(color: Colors.white),
           decoration: const InputDecoration(
-            hintText: 'Paste https://... link or Code|filename',
-            labelText: 'Share Link or Receive Code',
+            hintText: 'Paste external HTTPS share link or secure code|filename',
+            labelText: 'Share Link or Secure Code',
             border: OutlineInputBorder(),
           ),
         ),
@@ -701,105 +1116,405 @@ class _FileHubScreenState extends State<FileHubScreen> {
         ],
       ),
     );
+    ctrl.dispose();
     if (rawInput == null || rawInput.isEmpty) return;
 
-    String url = rawInput;
+    var url = rawInput;
     if (!url.startsWith('http') && url.contains('|')) {
       final parts = url.split('|');
-      final code = parts.first.trim().replaceAll('ORX-', '');
-      final fName = parts.last.trim();
-      url = 'https://filebin.net/orx$code/$fName';
+      final token = parts.first.trim().replaceFirst(RegExp(r'^ORX-', caseSensitive: false), '');
+      final fileName = p.basename(parts.last.trim());
+      if (!RegExp(r'^[a-fA-F0-9]{48}$').hasMatch(token) ||
+          fileName.isEmpty || fileName == '.' || fileName == '..') {
+        _showSnack('Invalid secure share code.');
+        return;
+      }
+      url = Uri.https('filebin.net', '/orx$token/$fileName').toString();
     }
-    if (!url.startsWith('http')) {
-      _showSnack('Please enter a valid Share Link or Code|filename.');
+
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.toLowerCase() != 'filebin.net' ||
+        uri.userInfo.isNotEmpty ||
+        uri.pathSegments.length != 2 ||
+        !RegExp(r'^orx[a-fA-F0-9]{48}$').hasMatch(uri.pathSegments.first)) {
+      _showSnack('Only valid external HTTPS share links are supported.');
+      return;
+    }
+
+    final rawName = uri.pathSegments.last;
+    final name = p.basename(rawName)
+        .replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_')
+        .trim();
+    if (name.isEmpty || name == '.' || name == '..') {
+      _showSnack('Invalid file name in share link.');
       return;
     }
 
     _showSnack('Receiving file...');
+    const maxReceivedBytes = 100 * 1024 * 1024;
+    final saveDir = Directory(
+      Platform.isAndroid
+          ? '/storage/emulated/0/Download'
+          : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads',
+    );
     try {
-      final uri = Uri.parse(url);
-      final name = uri.pathSegments.isNotEmpty && uri.pathSegments.last.isNotEmpty
-          ? uri.pathSegments.last
-          : 'orixon_received_${DateTime.now().millisecondsSinceEpoch}.bin';
-      final saveDir = Directory(Platform.isAndroid ? '/storage/emulated/0/Download' : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads');
-      if (!saveDir.existsSync()) saveDir.createSync(recursive: true);
-      final savePath = p.join(saveDir.path, name);
-      final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
-      final req = await client.getUrl(uri);
-      req.headers.set('User-Agent', 'Orixon/1.0');
-      req.headers.set('Cookie', 'verified=2024-05-24');
-      final resp = await req.close();
-      final out = File(savePath).openWrite();
-      await resp.pipe(out);
-      await out.close();
-      client.close();
+      if (!saveDir.existsSync()) await saveDir.create(recursive: true);
+      var savePath = p.join(saveDir.path, name);
+      var suffix = 1;
+      while (FileSystemEntity.typeSync(savePath, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        final ext = p.extension(name);
+        final stem = p.basenameWithoutExtension(name);
+        savePath = p.join(saveDir.path, '$stem ($suffix)$ext');
+        suffix++;
+      }
+
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 20);
+      File? outputFile;
+      IOSink? sink;
+      var completed = false;
+      try {
+        final req = await client.getUrl(uri);
+        req.followRedirects = false;
+        req.headers.set('User-Agent', 'Orixon/1.0');
+        final resp = await req.close().timeout(const Duration(minutes: 3));
+        if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          await resp.drain<void>();
+          throw HttpException('Share server returned HTTP ${resp.statusCode}.');
+        }
+        if (resp.contentLength > maxReceivedBytes) {
+          await resp.drain<void>();
+          throw const FormatException('Received file exceeds the 100 MB safety limit.');
+        }
+
+        outputFile = File(savePath);
+        await outputFile.create(exclusive: true);
+        sink = outputFile.openWrite(mode: FileMode.writeOnly);
+        var received = 0;
+        await for (final chunk in resp) {
+          received += chunk.length;
+          if (received > maxReceivedBytes) {
+            throw const FormatException('Received file exceeds the 100 MB safety limit.');
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+        await sink.close();
+        sink = null;
+        completed = true;
+      } finally {
+        try { await sink?.close(); } catch (_) {}
+        client.close(force: true);
+        if (!completed && outputFile != null) {
+          try { await outputFile.delete(); } catch (_) {}
+        }
+      }
+
       _showSnack('Received & saved to $savePath');
-      _loadEntries();
+      await _loadEntries();
     } catch (e) {
       _showSnack('Receive failed: $e');
     }
   }
 
-  Future<void> _shareNative(List<String> paths, {bool preferNearby = false}) async {
+  Future<void> _shareNative(List<String> paths) async {
     if (paths.isEmpty) { _showSnack('Select files first to share via Orixon Share.'); return; }
     if (Platform.isAndroid) {
-      await _sysChannel.invokeMethod('shareFiles', {'paths': paths, 'preferNearby': preferNearby});
+      await _sysChannel.invokeMethod('shareFileExternal', {'paths': paths});
     }
   }
 
+  String _newShareToken() {
+    final random = math.Random.secure();
+    return List<int>.generate(24, (_) => random.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+
+  String _htmlEscape(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+
   Future<void> _toggleHttpShare(bool enable) async {
     if (!enable) {
+      _shareAutoStopTimer?.cancel();
+      _shareAutoStopTimer = null;
       await _httpShareServer?.close(force: true);
       _httpShareServer = null;
+      _httpShareToken = null;
+      if (_lanRadarRunning) await _toggleLanRadar(false);
       if (mounted) setState(() => _httpShareRunning = false);
       return;
     }
     try {
+      if (Platform.isAndroid) {
+        final granted = await _sysChannel.invokeMethod<bool>(
+          'requestModulePermission',
+          {'module': 'share'},
+        );
+        if (granted != true) {
+          _showSnack('Nearby-device permission is required to start Share Hub.');
+          return;
+        }
+      }
       await _detectLocalIp();
-      _httpShareServer = await HttpServer.bind(InternetAddress.anyIPv4, _httpPort, shared: true);
-      _httpShareServer!.listen((req) async {
-        if (req.method == 'GET' && req.uri.path == '/download') {
-          final f = File(req.uri.queryParameters['path'] ?? '');
-          if (f.existsSync()) {
-            req.response.headers.set('Content-Disposition', 'attachment; filename="${Uri.encodeComponent(p.basename(f.path))}"');
-            await req.response.addStream(f.openRead());
+      final token = _newShareToken();
+      final server = await HttpServer.bind(InternetAddress.anyIPv4, _httpPort, shared: true);
+      _httpShareToken = token;
+      _httpShareServer = server;
+      server.listen((req) async {
+        try {
+          if (req.uri.queryParameters['token'] != token) {
+            req.response.statusCode = HttpStatus.unauthorized;
+            req.response.write('Unauthorized');
             await req.response.close();
             return;
           }
+
+          if (req.method == 'GET' && req.uri.path == '/download') {
+            final requested = req.uri.queryParameters['path'];
+            if (requested == null || requested.isEmpty) {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            final root = Directory(_currentPath);
+            if (!root.existsSync()) {
+              req.response.statusCode = HttpStatus.notFound;
+              await req.response.close();
+              return;
+            }
+            final rootPath = await root.resolveSymbolicLinks();
+            final file = File(requested);
+            if (!file.existsSync() ||
+                await FileSystemEntity.type(file.path, followLinks: false) !=
+                    FileSystemEntityType.file) {
+              req.response.statusCode = HttpStatus.notFound;
+              await req.response.close();
+              return;
+            }
+            final resolvedFile = await file.resolveSymbolicLinks();
+            if (p.dirname(resolvedFile) != rootPath) {
+              req.response.statusCode = HttpStatus.forbidden;
+              await req.response.close();
+              return;
+            }
+            final sharedFile = File(resolvedFile);
+            final fileLength = await sharedFile.length();
+            var startByte = 0;
+            var endByte = fileLength - 1;
+            var responseStatus = HttpStatus.ok;
+            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader);
+            if (rangeHeader != null) {
+              final match = RegExp(r'^bytes=(\d*)-(\d*)$')
+                  .firstMatch(rangeHeader.trim());
+              if (match == null || fileLength == 0) {
+                req.response.statusCode =
+                    HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes */$fileLength',
+                );
+                await req.response.close();
+                return;
+              }
+              final first = match.group(1) ?? '';
+              final last = match.group(2) ?? '';
+              if (first.isEmpty) {
+                final suffixLength = int.tryParse(last);
+                if (suffixLength == null || suffixLength <= 0) {
+                  req.response.statusCode =
+                      HttpStatus.requestedRangeNotSatisfiable;
+                  req.response.headers.set(
+                    HttpHeaders.contentRangeHeader,
+                    'bytes */$fileLength',
+                  );
+                  await req.response.close();
+                  return;
+                }
+                startByte = (fileLength - suffixLength).clamp(0, fileLength);
+              } else {
+                startByte = int.tryParse(first) ?? fileLength;
+                endByte =
+                    last.isEmpty ? fileLength - 1 : (int.tryParse(last) ?? -1);
+              }
+              if (startByte >= fileLength || endByte < startByte) {
+                req.response.statusCode =
+                    HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes */$fileLength',
+                );
+                await req.response.close();
+                return;
+              }
+              endByte = endByte.clamp(0, fileLength - 1);
+              responseStatus = HttpStatus.partialContent;
+            }
+            req.response.statusCode = responseStatus;
+            req.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+            req.response.headers.set(
+              HttpHeaders.contentLengthHeader,
+              '${endByte - startByte + 1}',
+            );
+            if (responseStatus == HttpStatus.partialContent) {
+              req.response.headers.set(
+                HttpHeaders.contentRangeHeader,
+                'bytes $startByte-$endByte/$fileLength',
+              );
+            }
+            req.response.headers.set(
+              'content-disposition',
+              'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
+            );
+            req.response.headers.set('x-content-type-options', 'nosniff');
+            await req.response.addStream(
+              sharedFile.openRead(startByte, endByte + 1),
+            );
+            await req.response.close();
+            return;
+          }
+
+          if (req.method == 'POST' && req.uri.path == '/upload') {
+            const maxUploadBytes = 8 * 1024 * 1024 * 1024;
+            final rawName = req.uri.queryParameters['name'] ?? 'upload.bin';
+            final safeName = p.basename(rawName).replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_');
+            if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            final base = _volumes.isNotEmpty
+                ? _volumes.first.path
+                : '/storage/emulated/0';
+            final downloadDir = Directory(p.join(base, 'Download'));
+            await downloadDir.create(recursive: true);
+            final rootPath = await downloadDir.resolveSymbolicLinks();
+            final destination = p.join(rootPath, safeName);
+            if (p.dirname(destination) != rootPath) {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            if (req.contentLength > maxUploadBytes) {
+              req.response.statusCode = 413;
+              await req.response.close();
+              return;
+            }
+            if (FileSystemEntity.typeSync(destination, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+              req.response.statusCode = HttpStatus.conflict;
+              await req.response.close();
+              return;
+            }
+            final uploadFile = File(destination);
+            IOSink? sink;
+            var uploadCompleted = false;
+            var uploadCreated = false;
+            var received = 0;
+            try {
+              await uploadFile.create(exclusive: true);
+              uploadCreated = true;
+              final activeSink = uploadFile.openWrite(mode: FileMode.writeOnly);
+              sink = activeSink;
+              await for (final chunk in req) {
+                received += chunk.length;
+                if (received > maxUploadBytes) {
+                  await activeSink.close();
+                  sink = null;
+                  req.response.statusCode = 413;
+                  await req.response.close();
+                  return;
+                }
+                activeSink.add(chunk);
+              }
+              await activeSink.flush();
+              await activeSink.close();
+              sink = null;
+              uploadCompleted = true;
+            } finally {
+              try { await sink?.close(); } catch (_) {}
+              if (!uploadCompleted && uploadCreated) {
+                try { await uploadFile.delete(); } catch (_) {}
+              }
+            }
+            unawaited(
+              _sysChannel.invokeMethod('scanMediaFile', {'path': destination})
+                  .catchError((_) {}),
+            );
+            unawaited(_loadEntries());
+            req.response.statusCode = HttpStatus.created;
+            req.response.write('Uploaded');
+            await req.response.close();
+            return;
+          }
+
+          if (req.method != 'GET' || req.uri.path != '/') {
+            req.response.statusCode = HttpStatus.notFound;
+            await req.response.close();
+            return;
+          }
+          final directory = Directory(_currentPath);
+          final items = directory.existsSync()
+              ? directory.listSync(followLinks: false).whereType<File>().toList()
+              : <File>[];
+          final rows = items.map((file) {
+            final name = _htmlEscape(p.basename(file.path));
+            final path = Uri.encodeComponent(file.path);
+            return '<div style="padding:8px;border-bottom:1px solid #1E293B">📄 $name <a style="color:#26E7FF;float:right" href="/download?token=$token&amp;path=$path">Download</a></div>';
+          }).join();
+          req.response.headers.contentType = ContentType.html;
+          req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+          req.response.headers.set('x-content-type-options', 'nosniff');
+          req.response.write('<html><body style="background:#050B14;color:#fff;font-family:sans-serif;padding:24px"><h2>ORIXON Wi-Fi File Hub</h2><input type="file" id="f"><button onclick="const x=document.getElementById(\'f\');if(x.files.length){fetch(\'/upload?token=$token&name=\'+encodeURIComponent(x.files[0].name),{method:\'POST\',body:x.files[0]}).then(r=>{if(!r.ok)throw Error(r.status);location.reload()}).catch(e=>alert(\'Upload failed: \'+e))}">Upload to ORIXON</button><hr>$rows</body></html>');
+          await req.response.close();
+        } catch (_) {
+          try {
+            req.response.statusCode = HttpStatus.internalServerError;
+            await req.response.close();
+          } catch (_) {}
         }
-        if (req.method == 'POST' && req.uri.path == '/upload') {
-          final safe = p.basename(req.uri.queryParameters['name'] ?? 'upload.bin');
-          final dl = Directory(p.join(_volumes.first.path, 'Download'))..createSync(recursive: true);
-          final sink = File(p.join(dl.path, safe)).openWrite();
-          await req.forEach(sink.add);
-          await sink.close();
-          unawaited(_loadEntries());
-          req.response..statusCode = 200..write('OK')..close();
-          return;
-        }
-        final items = Directory(_currentPath).existsSync() ? Directory(_currentPath).listSync(followLinks: false) : <FileSystemEntity>[];
-        final rows = items.whereType<File>().map((f) => '<div style="padding:8px;border-bottom:1px solid #1E293B">📄 ${p.basename(f.path)} <a style="color:#26E7FF;float:right" href="/download?path=${Uri.encodeComponent(f.path)}">Download</a></div>').join();
-        req.response.headers.contentType = ContentType.html;
-        req.response.write('<html><body style="background:#050B14;color:#fff;font-family:sans-serif;padding:24px"><h2>⚡ ORIXON Wi-Fi File Hub</h2><input type="file" id="f"><button onclick="fetch(\'/upload?name=\'+encodeURIComponent(f.files[0].name),{method:\'POST\',body:f.files[0]}).then(()=>location.reload())">Upload to ORIXON</button><hr>$rows</body></html>');
-        await req.response.close();
       });
       if (mounted) setState(() => _httpShareRunning = true);
-    } catch (e) { _showSnack('Wi-Fi Share error: $e'); }
+      var autoStop = true;
+      try {
+        final db = widget.database;
+        if (db != null) {
+          final rows = await db.select(db.appSettings).get();
+          for (final row in rows) {
+            if (row.key == 'System & Advanced::Share Hub 15m Auto-Stop') {
+              autoStop = row.value != 'false';
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+      _shareAutoStopTimer?.cancel();
+      if (autoStop) {
+        _shareAutoStopTimer = Timer(
+          const Duration(minutes: 15),
+          () => _toggleHttpShare(false),
+        );
+      }
+      _showSnack(
+        autoStop
+            ? 'Protected Wi-Fi Share started. It will stop automatically in 15 minutes.'
+            : 'Protected Wi-Fi Share started.',
+      );
+    } catch (e) {
+      _httpShareToken = null;
+      _showSnack('Wi-Fi Share error: $e');
+    }
   }
 
-  Future<void> _toggleFtpServer(bool enable) async {
-    if (!enable) {
-      await _ftpServer?.close();
-      _ftpServer = null;
-      if (mounted) setState(() => _ftpRunning = false);
-      return;
-    }
-    try {
-      await _detectLocalIp();
-      _ftpServer = await ServerSocket.bind(InternetAddress.anyIPv4, _ftpPort, shared: true);
-      _ftpServer!.listen((client) => FtpClientSession(socket: client, localIp: _localIp, rootPath: _volumes.first.path).start());
-      if (mounted) setState(() => _ftpRunning = true);
-    } catch (e) { _showSnack('FTP error: $e'); }
+  void _showFtpClientComingSoon() {
+    _showSnack('FTP Client is being implemented with encrypted FTPS support.');
   }
 
   Future<void> _toggleLanRadar(bool enable) async {
@@ -812,7 +1527,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
     }
     try {
       await _detectLocalIp();
-      if (!_httpShareRunning) await _toggleHttpShare(true);
+      if (!_httpShareRunning) {
+        await _toggleHttpShare(true);
+        if (!_httpShareRunning) return;
+      }
       _lanRadarSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 48888, reuseAddress: true)..broadcastEnabled = true;
       _lanRadarSocket!.listen((ev) {
         if (ev == RawSocketEvent.read) {
@@ -841,10 +1559,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
         children: [
           Row(
             children: [
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: CustomPaint(painter: _OrixonBrandLogoPainter()),
+              OrixonLogoBackButton(
+                onPressed: widget.onBack ??
+                    () => Navigator.of(context).maybePop(),
+                size: 26,
               ),
               const SizedBox(width: 10),
               const Text(
@@ -892,10 +1610,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
           const SizedBox(height: 12),
           Expanded(
             child: ListView.separated(
-              itemCount: _FileSection.values.length,
+              itemCount: _visibleSections.length,
               separatorBuilder: (_, _) => const SizedBox(height: 6),
               itemBuilder: (context, idx) {
-                final sec = _FileSection.values[idx];
+                final sec = _visibleSections[idx];
                 final selected = _activeSection == sec;
                 return FocusableActionDetector(
                   onShowFocusHighlight: (_) {},
@@ -937,12 +1655,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                                     color: Colors.white,
                                   ),
                                 ),
-                                Text(
-                                  sec.subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 9.5, color: Colors.white54),
-                                ),
+
                               ],
                             ),
                           ),
@@ -974,8 +1687,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
           children: [
             _shareCard(
               icon: Icons.public_rounded,
-              title: 'Global Cloud Share (Send & Receive)',
-              subtitle: 'Pick or use selected file to create a direct browser download link across any network',
+              title: 'Cloud Relay (Send & Receive)',
+              subtitle: 'Uploads to an external hosting service. Anyone with the link/token may download; do not share confidential files.',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: const Color(0xFF38BDF8),
               active: true,
@@ -984,16 +1697,16 @@ class _FileHubScreenState extends State<FileHubScreen> {
             _shareCard(
               icon: Icons.cloud_download_rounded,
               title: 'Receive File by Link',
-              subtitle: 'Paste any shared cloud link or direct URL to download directly into storage',
-              badge: 'RECEIVE ANYWHERE',
+              subtitle: 'Receive files from external HTTPS links or secure share tokens',
+              badge: 'EXTERNAL RELAY',
               color: const Color(0xFFA855F7),
               active: true,
               onTap: _receiveFileFromLinkDialog,
             ),
             _shareCard(
               icon: Icons.wifi_tethering_rounded,
-              title: 'Orixon Direct Beam (Send & Receive)',
-              subtitle: 'Instant wireless file transfer to phones, tablets or TVs',
+              title: 'Android Share Sheet',
+              subtitle: 'Share through Android-supported apps and available device destinations',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
               color: _cyan,
               active: true,
@@ -1001,7 +1714,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 if (files.isEmpty) {
                   try {
                     final picked = await FilePicker.pickFiles();
-                    if (picked != null && picked.isNotEmpty) {
+                    if (picked.isNotEmpty) {
                       final paths = picked.map((e) => e.path).whereType<String>().toList();
                       if (paths.isNotEmpty) {
                         await _shareNative(paths);
@@ -1017,23 +1730,30 @@ class _FileHubScreenState extends State<FileHubScreen> {
               icon: Icons.language_rounded,
               title: 'Wi-Fi Web Portal (Send & Receive)',
               subtitle: _httpShareRunning
-                  ? 'Open http://$_localIp:$_httpPort on any browser to send or receive files'
-                  : 'Start instant local web server for browser upload & download',
+                  ? 'Open http://$_localIp:$_httpPort/?token=$_httpShareToken on your Wi-Fi browser'
+                  : 'Start protected local web server for browser upload & download',
               badge: _httpShareRunning ? 'ACTIVE • :$_httpPort' : 'TAP TO START',
               color: const Color(0xFF34D399),
               active: _httpShareRunning,
               onTap: () => _toggleHttpShare(!_httpShareRunning),
             ),
             _shareCard(
+              icon: Icons.wifi_tethering_rounded,
+              title: 'Hotspot Settings',
+              subtitle: 'Open Android hotspot and Wi-Fi sharing controls',
+              badge: 'DEVICE SETTINGS',
+              color: const Color(0xFF38BDF8),
+              active: false,
+              onTap: _openHotspotSettings,
+            ),
+            _shareCard(
               icon: Icons.dns_rounded,
-              title: 'Wireless FTP (Send & Receive)',
-              subtitle: _ftpRunning
-                  ? 'Connect to ftp://$_localIp:$_ftpPort from PC, Mac or File Manager'
-                  : 'Start FTP server for full wireless storage management',
-              badge: _ftpRunning ? 'ONLINE • :$_ftpPort' : 'TAP TO START',
+              title: 'FTP Client (In Development)',
+              subtitle: 'Connect to an FTP / FTPS server to browse and transfer files',
+              badge: 'COMING SOON',
               color: _gold,
-              active: _ftpRunning,
-              onTap: () => _toggleFtpServer(!_ftpRunning),
+              active: false,
+              onTap: _showFtpClientComingSoon,
             ),
           ],
         ),
@@ -1154,6 +1874,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
                       },
                       icon: const Icon(Icons.arrow_upward_rounded, size: 18, color: _cyan),
                     ),
+                  if (_activeSection == _FileSection.explorer && !Platform.isAndroid)
+                    IconButton(
+                      tooltip: 'Choose Folder',
+                      onPressed: _chooseAccessibleFolder,
+                      icon: const Icon(Icons.folder_open_rounded, size: 19, color: _cyan),
+                    ),
                   Expanded(
                     child: SizedBox(
                       height: 36,
@@ -1173,6 +1899,27 @@ class _FileHubScreenState extends State<FileHubScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'New Folder',
+                    onPressed: _activeSection == _FileSection.explorer
+                        ? _createNewFolder
+                        : null,
+                    icon: const Icon(Icons.create_new_folder_rounded, color: _cyan),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'File tools',
+                    color: _surface,
+                    onSelected: (value) {
+                      if (value == 'duplicates') _findDuplicateFiles();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'duplicates',
+                        child: Text('Find Duplicate Files'),
+                      ),
+                    ],
+                    icon: const Icon(Icons.more_vert_rounded, color: _cyan),
+                  ),
                   IconButton(
                     tooltip: _showHidden ? 'Hide Hidden Files' : 'Show Hidden Files',
                     onPressed: () async {
@@ -1229,7 +1976,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
                       FilledButton.tonalIcon(
                         onPressed: () => _shareNative(_selectedPaths.toList()),
                         icon: const Icon(Icons.share_rounded, size: 15),
-                        label: const Text('Orixon Beam'),
+                        label: const Text('ORIXON SHARE'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => setState(() {
@@ -1373,7 +2120,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
   Widget build(BuildContext context) {
     final vol = _volumes.isNotEmpty
         ? _volumes.first
-        : const _StorageVolumeInfo(name: 'Internal Storage', path: '/storage/emulated/0', totalBytes: 100, freeBytes: 50);
+        : const _StorageVolumeInfo(
+            name: 'Internal Storage',
+            path: '/storage/emulated/0',
+            totalBytes: 0,
+            freeBytes: 0,
+          );
 
     return Scaffold(
       backgroundColor: _bg,
@@ -1382,7 +2134,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           gradient: RadialGradient(
             center: Alignment(0.6, -0.5),
             radius: 1.2,
-            colors: [Color(0xFF0B203E), _bg],
+            colors: [Color(0xFF0E1729), _bg],
           ),
         ),
         child: SafeArea(
@@ -1397,10 +2149,16 @@ class _FileHubScreenState extends State<FileHubScreen> {
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        itemCount: _FileSection.values.length,
+                        itemCount: _visibleSections.length + 1,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (_, idx) {
-                          final sec = _FileSection.values[idx];
+                          if (idx == 0) {
+                            return OrixonLogoBackButton(
+                              onPressed: _handleFileHubBack,
+                              size: 28,
+                            );
+                          }
+                          final sec = _visibleSections[idx - 1];
                           return ChoiceChip(
                             selected: _activeSection == sec,
                             avatar: Icon(sec.icon, size: 15, color: sec.color),
@@ -1431,37 +2189,4 @@ class _FileHubScreenState extends State<FileHubScreen> {
       ),
     );
   }
-}
-
-class _OrixonBrandLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width * 0.40;
-    final stroke = size.width * 0.17;
-    final rect = Rect.fromCircle(center: c, radius: r);
-    final ringPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..shader = const SweepGradient(
-        colors: [
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
-          Color(0xFFF8FAFC),
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
-          Color(0xFF0284C7),
-        ],
-      ).createShader(rect);
-    canvas.drawArc(rect, 0, 6.283185, false, ringPaint);
-    final xr = r * 0.44;
-    final xPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.88)
-      ..strokeWidth = (size.width * 0.05).clamp(1.2, 2.5)
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(c + Offset(-xr, -xr), c + Offset(xr, xr), xPaint);
-    canvas.drawLine(c + Offset(xr, -xr), c + Offset(-xr, xr), xPaint);
-  }
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

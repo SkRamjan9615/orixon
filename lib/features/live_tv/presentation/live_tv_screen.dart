@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 import '../domain/constants/live_tv_categories.dart';
 import 'widgets/live_tv_player.dart';
 
@@ -17,11 +18,13 @@ class LiveTvScreen extends ConsumerStatefulWidget {
     required this.database,
     this.enablePlayback = true,
     this.initialChannelId,
+    this.onBack,
   });
 
   final AppDatabase database;
   final bool enablePlayback;
   final int? initialChannelId;
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<LiveTvScreen> createState() => _LiveTvScreenState();
@@ -32,7 +35,6 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
   int? selectedChannelId;
   int _lastZapDirection = 1;
   bool _showFavoritesOnly = false;
-  bool _isSearchVisible = false;
   BoxFit _videoFit = BoxFit.contain;
   bool _panelsVisible = true;
   int _controlsRevision = 0;
@@ -276,7 +278,17 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
                     ),
                   ),
                 ],
-                if (false && _showZappingBanner && currentChannel != null)
+                if (!panels)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: OrixonLogoBackButton(
+                      onPressed: widget.onBack ??
+                          () => Navigator.of(context).maybePop(),
+                      size: 30,
+                    ),
+                  ),
+                if (_showZappingBanner && currentChannel != null)
                   Positioned(
                     top: 58,
                     left: panels ? width * 0.25 : 0,
@@ -344,10 +356,18 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
 
   Widget _searchPanel() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
       color: const Color(0xFF101A2A),
       alignment: Alignment.center,
-      child: TextField(
+      child: Row(
+        children: [
+          OrixonLogoBackButton(
+            onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+            size: 30,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
         key: const ValueKey('channel-search-field'),
         controller: _searchController,
         onTap: _registerActivity,
@@ -383,7 +403,10 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
             borderRadius: BorderRadius.circular(7),
             borderSide: BorderSide.none,
           ),
-        ),
+            ),
+          ),
+          ),
+        ],
       ),
     );
   }
@@ -522,191 +545,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
     );
   }
 
-  Widget _categoryBar(List<Category> categories, int? activeCategoryId) {
-    final sorted = [...categories]
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-    return SizedBox(
-      height: 53,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        itemCount: sorted.length + 2,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final isAll = index == 0;
-          final isFavourite = index == 1;
-          final category = index < 2 ? null : sorted[index - 2];
-          final active = isAll
-              ? activeCategoryId == null && !_showFavoritesOnly
-              : isFavourite
-              ? _showFavoritesOnly
-              : !_showFavoritesOnly && category!.id == activeCategoryId;
-          final label = isAll
-              ? 'All'
-              : isFavourite
-              ? 'Favourite'
-              : category!.name;
-
-          return InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              _registerActivity();
-              setState(() {
-                if (isFavourite) {
-                  _showFavoritesOnly = !_showFavoritesOnly;
-                } else {
-                  selectedCategoryId = isAll ? null : category!.id;
-                  _showFavoritesOnly = false;
-                }
-              });
-            },
-            child: Container(
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 15),
-              decoration: BoxDecoration(
-                color: active
-                    ? AppTheme.accent.withValues(alpha: 0.16)
-                    : AppTheme.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: active ? AppTheme.accent : const Color(0xFF26344A),
-                ),
-              ),
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: active ? AppTheme.accent : AppTheme.muted,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _channelPanel(List<Channel> channels, Channel? currentChannel) {
-    return Container(
-      color: const Color(0xFF0D1422),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(15),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'CHANNELS',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.3,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${channels.length} CHANNELS',
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 9),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1, color: Color(0xFF243149)),
-          Expanded(
-            child: channels.isEmpty
-                ? Center(
-                    child: Text(
-                      _searchController.text.trim().isNotEmpty
-                          ? 'No matching channels'
-                          : _showFavoritesOnly
-                          ? 'No favorite channels yet'
-                          : 'No channels available',
-                      style: const TextStyle(
-                        color: AppTheme.muted,
-                        fontSize: 11,
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    itemCount: channels.length,
-                    itemBuilder: (context, index) {
-                      final channel = channels[index];
-                      final active = channel.id == currentChannel?.id;
-
-                      return Material(
-                        color: Colors.transparent,
-                        child: ListTile(
-                          dense: true,
-                          selected: active,
-                          selectedTileColor: AppTheme.accent.withValues(
-                            alpha: 0.12,
-                          ),
-                          leading: Text(
-                            channel.channelNumber.toString().padLeft(2, '0'),
-                            style: const TextStyle(
-                              color: AppTheme.muted,
-                              fontSize: 11,
-                            ),
-                          ),
-                          title: Text(
-                            channel.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: active
-                                  ? FontWeight.w800
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                          subtitle: Text(
-                            channel.isFavorite ? 'FAVORITE' : 'IPTV CHANNEL',
-                            style: const TextStyle(
-                              fontSize: 9,
-                              color: AppTheme.muted,
-                            ),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (active && !channel.isFavorite)
-                                const Icon(
-                                  Icons.equalizer,
-                                  color: AppTheme.accent,
-                                ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: channel.isFavorite
-                                    ? 'Remove from favorites'
-                                    : 'Add to favorites',
-                                icon: Icon(
-                                  channel.isFavorite
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  size: 17,
-                                  color: channel.isFavorite
-                                      ? AppTheme.accent
-                                      : AppTheme.muted,
-                                ),
-                                onPressed: () => _toggleFavorite(channel),
-                              ),
-                            ],
-                          ),
-                          onTap: () {
-                            setState(() => selectedChannelId = channel.id);
-                          },
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
 
   Widget _compactChannelPanel(List<Channel> channels, Channel? currentChannel) {
     return Container(
@@ -990,8 +829,7 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
         selectedCategoryId = null;
         _showFavoritesOnly = false;
         _searchController.clear();
-        _isSearchVisible = false;
-      }
+        }
     });
   }
 
@@ -1087,60 +925,4 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
     );
   }
 
-  Widget _programInfo(Channel? currentChannel, List<Channel> channels) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.tv, color: AppTheme.accent, size: 27),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  currentChannel == null
-                      ? 'No channel selected'
-                      : '${currentChannel.channelNumber}. ${currentChannel.name}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _channelNumberInput.isNotEmpty
-                      ? 'Tuning: $_channelNumberInput'
-                      : _channelNumberMessage ??
-                            'Program information will appear here',
-                  style: TextStyle(
-                    color: _channelNumberInput.isNotEmpty
-                        ? AppTheme.accent
-                        : AppTheme.muted,
-                    fontSize: 10,
-                    fontWeight: _channelNumberInput.isNotEmpty
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Icon(
-            currentChannel?.isFavorite == true
-                ? Icons.favorite
-                : Icons.favorite_border,
-            color: currentChannel?.isFavorite == true
-                ? AppTheme.accent
-                : AppTheme.muted,
-          ),
-        ],
-      ),
-    );
-  }
 }

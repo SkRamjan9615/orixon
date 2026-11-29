@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 
 class ScannedVideo {
@@ -58,25 +62,64 @@ class AndroidMediaStoreScanner {
 
   final MethodChannel _channel;
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
+  Future<Directory>? _diskCacheDirectory;
+
+  Future<Directory> _getDiskCacheDirectory() {
+    return _diskCacheDirectory ??= getApplicationSupportDirectory().then((root) async {
+      final directory = Directory(p.join(root.path, 'orixon_thumbs_v2'));
+      await directory.create(recursive: true);
+      return directory;
+    });
+  }
+
+  Future<String> _thumbnailCacheKey(String uri, int width, int height) async {
+    var source = uri;
+    if (!uri.startsWith('content://')) {
+      try {
+        final stat = await File(uri).stat();
+        source = '$uri|${stat.size}|${stat.modified.microsecondsSinceEpoch}';
+      } catch (_) {}
+    }
+    var hash = 0x811c9dc5;
+    for (final unit in '$source|$width|$height'.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
 
   Future<Uint8List?> getVideoThumbnail(
     String uri, {
-    int maxWidth = 480,
-    int maxHeight = 270,
+    int maxWidth = 512,
+    int maxHeight = 288,
   }) {
     if (uri.isEmpty) return Future.value(null);
 
     final cacheKey = '$uri|$maxWidth|$maxHeight';
     return _thumbnailCache.putIfAbsent(cacheKey, () async {
       try {
-        return await _channel.invokeMethod<Uint8List>('getVideoThumbnail', {
+        final directory = await _getDiskCacheDirectory();
+        final fileName = await _thumbnailCacheKey(uri, maxWidth, maxHeight);
+        final cachedFile = File(p.join(directory.path, '$fileName.thumb'));
+        if (await cachedFile.exists()) {
+          final cached = await cachedFile.readAsBytes();
+          if (cached.isNotEmpty) return cached;
+        }
+        final bytes = await _channel.invokeMethod<Uint8List>('getVideoThumbnail', {
           'uri': uri,
           'maxWidth': maxWidth,
           'maxHeight': maxHeight,
         });
+        if (bytes != null && bytes.isNotEmpty) {
+          try {
+            await cachedFile.writeAsBytes(bytes, flush: true);
+          } catch (_) {}
+        }
+        return bytes;
       } on PlatformException {
         return null;
       } on MissingPluginException {
+        return null;
+      } on FileSystemException {
         return null;
       }
     });

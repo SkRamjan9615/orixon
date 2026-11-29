@@ -9,14 +9,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../local_media/presentation/local_media_player_screen.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 
 class WebxBrowserScreen extends StatefulWidget {
-  const WebxBrowserScreen({super.key, this.database, this.initialQuery});
+  const WebxBrowserScreen({super.key, this.database, this.initialQuery, this.onBack});
   final AppDatabase? database;
   final String? initialQuery;
+  final VoidCallback? onBack;
 
   @override
   State<WebxBrowserScreen> createState() => _WebxBrowserScreenState();
@@ -53,23 +56,27 @@ class _WebDownloadTask {
 
 class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   static const MethodChannel _webxChannel = MethodChannel('com.example.orixon/webx');
-  static const Color _ddgBg = Color(0xFF141414);
-  static const Color _ddgBar = Color(0xFF1C1C1C);
-  static const Color _ddgField = Color(0xFF282828);
-  static const Color _ddgOrange = Color(0xFFDE5833);
+  static const Color _ddgBg = Color(0xFF070B14);
+  static const Color _ddgBar = Color(0xFF0E1729);
+  static const Color _ddgField = Color(0xFF17243A);
+  static const Color _ddgOrange = Color(0xFF38BDF8);
 
   final TextEditingController _urlCtrl = TextEditingController();
   final TextEditingController _centerSearchCtrl = TextEditingController();
   final FocusNode _omnibarFocus = FocusNode();
 
   final List<_BrowserTab> _tabs = [
-    _BrowserTab(title: 'DuckDuckGo', url: 'https://duckduckgo.com', showHome: true),
+    _BrowserTab(title: 'WebX', url: 'https://duckduckgo.com', showHome: true),
   ];
   int _activeTabIndex = 0;
 
   String _currentUrl = 'https://duckduckgo.com';
+  String _searchEngine = 'Privacy Search';
   int _progress = 0;
   final bool _adBlock = true;
+  bool _desktopMode = false;
+  bool _forceDarkPage = false;
+  bool _readerMode = false;
 
   final List<_WebDownloadTask> _downloads = [];
   List<_WebShortcut> _shortcuts = [];
@@ -80,12 +87,15 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   void initState() {
     super.initState();
     _webxChannel.setMethodCallHandler(_onNativeCall);
-    _loadSavedShortcuts();
-    if (widget.initialQuery != null && widget.initialQuery!.trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _navigateTo(widget.initialQuery!);
-      });
-    }
+    _loadSavedShortcuts().then((_) {
+      if (!mounted) return;
+      final query = widget.initialQuery?.trim() ?? '';
+      if (query.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _navigateTo(query);
+        });
+      }
+    });
   }
 
   @override
@@ -106,10 +116,20 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
           final list = (jsonDecode(r.value) as List)
               .map((e) => _WebShortcut.fromJson(Map<String, dynamic>.from(e as Map)))
               .toList();
-          if (mounted) {
-            setState(() => _shortcuts = list);
-          }
+          _shortcuts = list;
+        } else if (r.key == 'History & Privacy::WebX Search Engine') {
+          _searchEngine = r.value;
         }
+      }
+      if (mounted) {
+        final homeUrl = _searchHomeUrl;
+        setState(() {
+          if (_tabs.length == 1 && _tabs.first.showHome) {
+            _tabs.first.title = _searchEngine;
+            _tabs.first.url = homeUrl;
+            _currentUrl = homeUrl;
+          }
+        });
       }
     } catch (_) {}
   }
@@ -131,7 +151,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
 
   Future<dynamic> _onNativeCall(MethodCall call) async {
     if (!mounted) return;
-    if (call.method == 'onPageChanged') {
+    if (call.method == 'onPageChanged' || call.method == 'onPageFinished') {
       final args = Map<String, dynamic>.from(call.arguments as Map);
       final url = (args['url'] ?? '').toString();
       final title = (args['title'] ?? '').toString();
@@ -142,6 +162,19 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
           if (!_activeTab.showHome && !_omnibarFocus.hasFocus) {
             _urlCtrl.text = url;
           }
+        }
+        if (title.isNotEmpty && !_activeTab.showHome) {
+          _activeTab.title = title;
+        }
+      });
+    } else if (call.method == 'onTitleChanged') {
+      final args = Map<String, dynamic>.from(call.arguments as Map);
+      final title = (args['title'] ?? '').toString();
+      final url = (args['url'] ?? '').toString();
+      setState(() {
+        if (url.isNotEmpty) {
+          _currentUrl = url;
+          _activeTab.url = url;
         }
         if (title.isNotEmpty && !_activeTab.showHome) {
           _activeTab.title = title;
@@ -159,6 +192,25 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     }
   }
 
+  String get _searchHomeUrl => switch (_searchEngine) {
+    'General Search' => 'https://www.google.com',
+    'Alternative Search' => 'https://search.brave.com',
+    'Regional Search' => 'https://www.startpage.com',
+    'Web Search' => 'https://www.bing.com',
+    _ => 'https://duckduckgo.com',
+  };
+
+  String _searchUrlFor(String query) {
+    final q = Uri.encodeQueryComponent(query);
+    return switch (_searchEngine) {
+      'General Search' => 'https://www.google.com/search?q=$q',
+      'Alternative Search' => 'https://search.brave.com/search?q=$q',
+      'Regional Search' => 'https://www.startpage.com/sp/search?query=$q',
+      'Web Search' => 'https://www.bing.com/search?q=$q',
+      _ => 'https://duckduckgo.com/?q=$q',
+    };
+  }
+
   void _navigateTo(String rawInput) {
     final input = rawInput.trim();
     if (input.isEmpty) return;
@@ -169,8 +221,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     if (looksLikeDomain) {
       url = input.startsWith('http') ? input : 'https://$input';
     } else {
-      final q = Uri.encodeQueryComponent(input);
-      url = 'https://duckduckgo.com/?q=$q';
+      url = _searchUrlFor(input);
     }
 
     setState(() {
@@ -183,6 +234,140 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     });
     if (Platform.isAndroid) {
       _webxChannel.invokeMethod('loadUrl', {'url': url});
+    } else {
+      unawaited(_openExternalPage(url));
+    }
+  }
+
+  Future<void> _openExternalPage(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No browser app is available to open this link.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open the external browser: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _runWebAction(String action) async {
+    switch (action) {
+      case 'desktop':
+        _desktopMode = !_desktopMode;
+        if (Platform.isAndroid) {
+          await _webxChannel.invokeMethod(
+            'setDesktopMode',
+            {'desktop': _desktopMode},
+          );
+        }
+        if (mounted) setState(() {});
+        break;
+      case 'dark':
+        _forceDarkPage = !_forceDarkPage;
+        if (Platform.isAndroid) {
+          await _webxChannel.invokeMethod('evalJs', {
+            'script': _forceDarkPage
+                ? "document.documentElement.style.colorScheme='dark';document.documentElement.style.filter='invert(1) hue-rotate(180deg)';document.querySelectorAll('img,video,iframe').forEach(e=>e.style.filter='invert(1) hue-rotate(180deg)');"
+                : "document.documentElement.style.filter='';document.documentElement.style.colorScheme='';document.querySelectorAll('img,video,iframe').forEach(e=>e.style.filter='');",
+          });
+        }
+        if (mounted) setState(() {});
+        break;
+      case 'reader':
+        _readerMode = !_readerMode;
+        if (Platform.isAndroid) {
+          await _webxChannel.invokeMethod('evalJs', {
+            'script': _readerMode
+                ? "(()=>{let s=document.getElementById('orixon-reader-style');if(!s){s=document.createElement('style');s.id='orixon-reader-style';s.textContent='body{max-width:760px!important;margin:32px auto!important;padding:24px!important;font:18px/1.75 Georgia,serif!important;background:#f7f4ec!important;color:#222!important}img,video,iframe,nav,header,footer,aside,button{max-height:35vh}';document.head.appendChild(s);}})();"
+                : "document.getElementById('orixon-reader-style')?.remove();",
+          });
+        }
+        if (mounted) setState(() {});
+        break;
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: _currentUrl));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Page link copied')),
+          );
+        }
+        break;
+    }
+  }
+
+  Future<void> _burnEverything() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: _ddgBar,
+        title: const Text('Burn Everything?'),
+        content: Text(
+          Platform.isAndroid
+              ? 'Close all tabs and clear WebX cookies, cache, history and website storage on this device?'
+              : 'Close all WebX tabs on this device? Data stored by your external browser will not be changed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('CANCEL'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('CLEAR EVERYTHING'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (Platform.isAndroid) {
+        await _webxChannel.invokeMethod('clearCache');
+      }
+      setState(() {
+        _tabs
+          ..clear()
+          ..add(_BrowserTab(
+            title: _searchEngine,
+            url: _searchHomeUrl,
+            showHome: true,
+          ));
+        _activeTabIndex = 0;
+        _currentUrl = _searchHomeUrl;
+        _progress = 0;
+        _urlCtrl.clear();
+        _centerSearchCtrl.clear();
+      });
+      if (Platform.isAndroid) {
+        await _webxChannel.invokeMethod('loadUrl', {'url': _searchHomeUrl});
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              Platform.isAndroid
+                  ? 'WebX browsing data cleared'
+                  : 'All WebX tabs closed. External browser data was not changed.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not clear all browsing data: $error')),
+        );
+      }
     }
   }
 
@@ -236,32 +421,93 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
   }
 
   Future<void> _startDownload(String url, String name) async {
-    final dir = Directory('/storage/emulated/0/Download');
-    final folder = dir.existsSync() ? dir.path : Directory.current.path;
-    final cleanName = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final task = _WebDownloadTask(fileName: cleanName, url: url, savePath: p.join(folder, cleanName));
-    setState(() => _downloads.insert(0, task));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Downloading $cleanName...')));
-    final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Only valid HTTP/HTTPS downloads are supported.')),
+        );
+      }
+      return;
+    }
+
+    const maxDownloadBytes = 100 * 1024 * 1024;
+    final downloadDir = Directory('/storage/emulated/0/Download');
+    final folder = downloadDir.existsSync()
+        ? downloadDir.path
+        : Directory.systemTemp.path;
+    final baseName = p.basename(name)
+        .replaceAll(RegExp(r'[\\/:*?"<>|\\x00-\\x1F]'), '_')
+        .trim();
+    final cleanName = baseName.isEmpty || baseName == '.' || baseName == '..'
+        ? 'download.bin'
+        : (baseName.length > 180 ? baseName.substring(0, 180) : baseName);
+    var savePath = p.join(folder, cleanName);
+    var suffix = 1;
+    while (await File(savePath).exists()) {
+      final ext = p.extension(cleanName);
+      final stem = p.basenameWithoutExtension(cleanName);
+      savePath = p.join(folder, '$stem ($suffix)$ext');
+      suffix++;
+    }
+
+    final task = _WebDownloadTask(
+      fileName: p.basename(savePath),
+      url: uri.toString(),
+      savePath: savePath,
+    );
+    if (mounted) {
+      setState(() => _downloads.insert(0, task));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Downloading ${task.fileName}...')),
+      );
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    IOSink? sink;
+    var completed = false;
     try {
-      final req = await client.getUrl(Uri.parse(url));
-      final resp = await req.close();
-      task.totalBytes = resp.contentLength > 0 ? resp.contentLength : 0;
-      final sink = File(task.savePath).openWrite();
-      await for (final chunk in resp) {
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      final response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Download returned HTTP ${response.statusCode}.');
+      }
+      if (response.contentLength > maxDownloadBytes) {
+        throw const HttpException('Download exceeds the 100 MB safety limit.');
+      }
+      task.totalBytes = response.contentLength > 0 ? response.contentLength : 0;
+      final output = File(savePath);
+      sink = output.openWrite(mode: FileMode.writeOnly);
+      await for (final chunk in response) {
         if (task.canceled) {
-          await sink.close();
-          return;
+          throw const HttpException('Download canceled.');
+        }
+        task.downloadedBytes += chunk.length;
+        if (task.downloadedBytes > maxDownloadBytes) {
+          throw const HttpException('Download exceeds the 100 MB safety limit.');
         }
         sink.add(chunk);
-        task.downloadedBytes += chunk.length;
       }
+      await sink.flush();
       await sink.close();
+      sink = null;
+      completed = true;
       if (mounted) setState(() => task.status = 'Completed');
     } catch (_) {
-      if (mounted) setState(() => task.status = 'Failed');
+      try { await sink?.close(); } catch (_) {}
+      try { await File(savePath).delete(); } catch (_) {}
+      if (mounted) {
+        setState(() => task.status = task.canceled ? 'Canceled' : 'Failed');
+      }
     } finally {
-      client.close();
+      client.close(force: true);
+      if (!completed) {
+        try { await File(savePath).delete(); } catch (_) {}
+      }
     }
   }
 
@@ -291,7 +537,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     FilledButton.icon(
                       onPressed: () {
                         setState(() {
-                          _tabs.add(_BrowserTab(title: 'DuckDuckGo', url: 'https://duckduckgo.com', showHome: true));
+                          _tabs.add(_BrowserTab(title: _searchEngine, url: _searchHomeUrl, showHome: true));
                           _activeTabIndex = _tabs.length - 1;
                           _urlCtrl.clear();
                         });
@@ -340,7 +586,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                             if (_tabs.length <= 1) {
                               setState(() {
                                 _tabs[0].showHome = true;
-                                _tabs[0].title = 'DuckDuckGo';
+                                _tabs[0].title = _searchEngine;
                                 _urlCtrl.clear();
                               });
                               Navigator.pop(ctx);
@@ -441,12 +687,21 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     );
   }
 
-  // Authentic DuckDuckGo Home Screen with the Search Bar right in the center below DuckDuckGo!
-  Widget _buildDuckDuckGoHome() {
+  // WebX Home Screen with the Search Bar right in the center below DuckDuckGo!
+  Widget _buildWebXHome() {
     return Container(
       color: _ddgBg,
       child: Stack(
         children: [
+          Positioned(
+            top: 10,
+            left: 12,
+            child: OrixonLogoBackButton(
+              onPressed: widget.onBack ??
+                  () => Navigator.of(context).maybePop(),
+              size: 30,
+            ),
+          ),
           // Top-right minimal Tabs & Downloads buttons on Home Page
           Positioned(
             top: 10,
@@ -489,7 +744,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
             ),
           ),
 
-          // Centered DuckDuckGo Logo + Name + Center Search Bar + User Shortcuts
+          // Centered WebX Search + User Shortcuts
           Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -514,9 +769,9 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                       child: const Icon(Icons.shield_rounded, color: Colors.white, size: 36),
                     ),
                     const SizedBox(height: 12),
-                    const Text(
-                      'DuckDuckGo',
-                      style: TextStyle(
+                    Text(
+                      _searchEngine,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 28,
                         fontWeight: FontWeight.w900,
@@ -525,7 +780,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     ),
                     const SizedBox(height: 20),
 
-                    // CENTER SEARCH BAR DIRECTLY BELOW DUCKDUCKGO
+                    // CENTER SEARCH BAR
                     Container(
                       height: 48,
                       decoration: BoxDecoration(
@@ -699,21 +954,28 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                 ),
                 child: Row(
                   children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Back',
-                      onPressed: () => _webxChannel.invokeMethod('goBack'),
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 15, color: Colors.white70),
+                    OrixonLogoBackButton(
+                      onPressed: widget.onBack ??
+                          () => Navigator.of(context).maybePop(),
+                      size: 28,
                     ),
+                    if (Platform.isAndroid) ...[
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Previous webpage',
+                        onPressed: () => _webxChannel.invokeMethod('goBack'),
+                        icon: const Icon(Icons.chevron_left_rounded, size: 20, color: Colors.white70),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Forward',
+                        onPressed: () => _webxChannel.invokeMethod('goForward'),
+                        icon: const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Colors.white70),
+                      ),
+                    ],
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Forward',
-                      onPressed: () => _webxChannel.invokeMethod('goForward'),
-                      icon: const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Colors.white70),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'DuckDuckGo Home',
+                      tooltip: '$_searchEngine Home',
                       onPressed: () => setState(() {
                         _activeTab.showHome = true;
                         _urlCtrl.clear();
@@ -740,8 +1002,8 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                                 focusNode: _omnibarFocus,
                                 onSubmitted: _navigateTo,
                                 style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                                decoration: const InputDecoration(
-                                  hintText: 'Search DuckDuckGo or type a URL...',
+                                decoration: InputDecoration(
+                                  hintText: 'Search $_searchEngine or type a URL...',
                                   hintStyle: TextStyle(color: Colors.white38, fontSize: 12),
                                   border: InputBorder.none,
                                   isDense: true,
@@ -749,12 +1011,13 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                                 ),
                               ),
                             ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              onPressed: () => _webxChannel.invokeMethod('reload'),
-                              icon: const Icon(Icons.refresh_rounded, size: 16, color: _ddgOrange),
-                            ),
+                            if (Platform.isAndroid)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                onPressed: () => _webxChannel.invokeMethod('reload'),
+                                icon: const Icon(Icons.refresh_rounded, size: 16, color: _ddgOrange),
+                              ),
                             const SizedBox(width: 4),
                           ],
                         ),
@@ -779,14 +1042,43 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Downloads',
-                      onPressed: _openDownloadsSheet,
-                      icon: Badge(
-                        isLabelVisible: _downloads.isNotEmpty,
-                        label: Text('${_downloads.length}'),
-                        child: const Icon(Icons.download_rounded, size: 18, color: Colors.white70),
-                      ),
+                      tooltip: Platform.isAndroid ? 'Burn Everything' : 'Close all tabs',
+                      onPressed: _burnEverything,
+                      icon: const Icon(Icons.local_fire_department_rounded, size: 18, color: Colors.redAccent),
                     ),
+                    if (Platform.isAndroid) ...[
+                      PopupMenuButton<String>(
+                        tooltip: 'Page tools',
+                        color: _ddgBar,
+                        onSelected: _runWebAction,
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'desktop',
+                            child: Text(_desktopMode ? 'Mobile Site' : 'Desktop Site'),
+                          ),
+                          PopupMenuItem(
+                            value: 'dark',
+                            child: Text(_forceDarkPage ? 'Disable Force Dark' : 'Force Dark Page'),
+                          ),
+                          PopupMenuItem(
+                            value: 'reader',
+                            child: Text(_readerMode ? 'Exit Reader Mode' : 'Reader Mode'),
+                          ),
+                          const PopupMenuItem(value: 'copy', child: Text('Copy Link')),
+                        ],
+                        icon: const Icon(Icons.more_vert_rounded, size: 19, color: Colors.white70),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Downloads',
+                        onPressed: _openDownloadsSheet,
+                        icon: Badge(
+                          isLabelVisible: _downloads.isNotEmpty,
+                          label: Text('${_downloads.length}'),
+                          child: const Icon(Icons.download_rounded, size: 18, color: Colors.white70),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -818,10 +1110,38 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                         onFocus: () => params.onFocusChanged(true),
                       )..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)..create(),
                     )
-                  else
-                    Center(child: Text('DuckDuckGo URL: $_currentUrl')),
+                  else if (!_activeTab.showHome)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.open_in_browser_rounded, size: 42, color: Colors.white54),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Continue in your browser',
+                              style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'The built-in WebX engine is currently available on Android. On this device, pages open securely in your default browser.',
+                              style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.5),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 18),
+                            FilledButton.icon(
+                              onPressed: () => _openExternalPage(_currentUrl),
+                              icon: const Icon(Icons.launch_rounded),
+                              label: const Text('OPEN IN BROWSER'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
 
-                  if (_activeTab.showHome) _buildDuckDuckGoHome(),
+                  if (_activeTab.showHome) _buildWebXHome(),
                 ],
               ),
             ),

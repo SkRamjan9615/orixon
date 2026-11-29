@@ -21,6 +21,7 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.view.MotionEvent
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -29,6 +30,10 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.app.PendingIntent
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.app.PictureInPictureParams
 import android.util.Rational
 import android.os.Environment
@@ -40,12 +45,14 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.URLUtil
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
@@ -57,6 +64,8 @@ import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity(), SensorEventListener {
@@ -83,7 +92,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             for (f in candidates) {
                 if (f != null && f.exists()) {
                     val db = SQLiteDatabase.openDatabase(f.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-                    val c = db.rawQuery("SELECT value FROM app_settings WHERE key IN ('Android TV interface', 'tv_interface_mode') LIMIT 1", null)
+                    val c = db.rawQuery("SELECT value FROM app_settings WHERE key IN ('Android TV interface', 'tv_interface_mode', 'Display & Interface::Android TV interface') LIMIT 1", null)
                     var res = false
                     if (c.moveToFirst()) {
                         val v = c.getString(0)?.trim()?.lowercase() ?: "false"
@@ -139,16 +148,19 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     if (now - lastGyroFlipMs < 350L) return
 
                     val sysAutoOn = isPhoneSystemAutoRotateEnabled()
-                    val twoDirectionMode = isTvInterfaceActive || !sysAutoOn
 
-                    val nextOrientation = if (twoDirectionMode) {
-                        when {
+                    val nextOrientation = when {
+                        isTvInterfaceActive -> when {
                             angle in 35..145 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                             angle in 215..325 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                             else -> lastAppliedGyroOrientation
                         }
-                    } else {
-                        when {
+                        !sysAutoOn -> when {
+                            angle >= 315 || angle <= 45 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            angle in 135..225 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                            else -> lastAppliedGyroOrientation
+                        }
+                        else -> when {
                             angle >= 325 || angle <= 35 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                             angle in 55..125 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                             angle in 145..215 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
@@ -188,18 +200,14 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private fun applyGyroBaselineMode() {
         if (isPlayerScreenLocked) return
         val sysAutoOn = isPhoneSystemAutoRotateEnabled()
-        val twoDirectionMode = isTvInterfaceActive || !sysAutoOn
-        if (twoDirectionMode) {
-            if (lastAppliedGyroOrientation != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE &&
-                lastAppliedGyroOrientation != ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE) {
-                lastAppliedGyroOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
-            }
-        } else {
-            if (lastAppliedGyroOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
-                lastAppliedGyroOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)
-            }
+        val desired = when {
+            isTvInterfaceActive -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            !sysAutoOn -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+        if (lastAppliedGyroOrientation != desired) {
+            lastAppliedGyroOrientation = desired
+            super.setRequestedOrientation(desired)
         }
     }
 
@@ -214,16 +222,37 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
     private var wifiLock: WifiManager.WifiLock? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var playerControlChannel: MethodChannel? = null
+    private var mediaSession: MediaSession? = null
+    private var noisyReceiverRegistered = false
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                notifyPlayerControl("pause")
+            }
+        }
+    }
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS ||
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            notifyPlayerControl("audioFocusLost")
+        }
+    }
     private val thumbnailExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingDeleteResult: MethodChannel.Result? = null
 
     companion object {
         private const val CHANNEL = "com.example.orixon/local_media"
         private const val SYS_CHANNEL = "com.example.orixon/system_tools"
+        private const val PLAYER_CONTROL_CHANNEL = "com.example.orixon/player_controls"
         private const val WEBX_CHANNEL = "com.example.orixon/webx"
         private const val VIDEO_PERMISSION_REQUEST = 4101
         private const val STORAGE_PERMISSION_REQUEST = 4102
+        private const val MODULE_PERMISSION_REQUEST = 4103
+        private const val FILE_ACCESS_REQUEST = 9203
+        private const val MEDIA_DELETE_REQUEST = 9202
     }
 
     private var sensorManager: SensorManager? = null
@@ -231,6 +260,18 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private var vrYaw = 0.0
     private var vrPitch = 0.0
     private var lastSensorTs = 0L
+
+    private fun hasMotionSensors(): Boolean {
+        return try {
+            val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+            sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     private fun startVrGyroTracking() {
         try {
@@ -310,27 +351,122 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
-    private fun forceStartupVolumeTo75Percent() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        registerNoisyReceiver()
+        startFullAppGyroEngine()
+        enableNetworkTurboMode()
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
         try {
-            val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
-                } catch (_: Throwable) {}
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(noisyReceiver, filter)
             }
-            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val targetVol = Math.round(maxVol * 0.75f).toInt().coerceIn(1, maxVol)
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+            noisyReceiverRegistered = true
         } catch (_: Throwable) {}
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        startFullAppGyroEngine()
-        forceStartupVolumeTo75Percent()
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 150)
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 400)
-        enableNetworkTurboMode()
+    private fun notifyPlayerControl(action: String) {
+        mainHandler.post {
+            playerControlChannel?.invokeMethod(action, null)
+        }
+    }
+
+    private fun requestPlaybackAudioFocus(): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (_: Throwable) { false }
+    }
+
+    private fun abandonPlaybackAudioFocus() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (am != null) {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun ensureMediaSession() {
+        if (mediaSession != null) return
+        try {
+            val session = MediaSession(this, "ORIXON Media")
+            session.setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            session.setSessionActivity(
+                PendingIntent.getActivity(
+                    this,
+                    4107,
+                    Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or
+                        (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+                )
+            )
+            session.setCallback(object : MediaSession.Callback() {
+                override fun onPlay() = notifyPlayerControl("play")
+                override fun onPause() = notifyPlayerControl("pause")
+                override fun onSkipToNext() = notifyPlayerControl("next")
+                override fun onSkipToPrevious() = notifyPlayerControl("previous")
+            })
+            session.isActive = true
+            mediaSession = session
+        } catch (_: Throwable) {}
+    }
+
+    private fun updateMediaSession(call: MethodCall) {
+        ensureMediaSession()
+        val session = mediaSession ?: return
+        try {
+            val title = call.argument<String>("title")?.takeIf { it.isNotBlank() } ?: "ORIXON"
+            val playing = call.argument<Boolean>("playing") ?: false
+            val duration = (call.argument<Number>("durationMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+            val position = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+            session.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "ORIXON")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
+                    .build()
+            )
+            val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            session.setPlaybackState(
+                PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(
+                        if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                        position,
+                        if (playing) 1.0f else 0.0f
+                    )
+                    .build()
+            )
+        } catch (_: Throwable) {}
+    }
+
+    private fun releaseMediaSession() {
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        } catch (_: Throwable) {}
+        mediaSession = null
     }
 
     override fun onResume() {
@@ -347,6 +483,12 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     override fun onDestroy() {
         stopVrGyroTracking()
         releaseNetworkTurboMode()
+        abandonPlaybackAudioFocus()
+        releaseMediaSession()
+        if (noisyReceiverRegistered) {
+            try { unregisterReceiver(noisyReceiver) } catch (_: Throwable) {}
+            noisyReceiverRegistered = false
+        }
         cleanupGyroObservers()
         super.onDestroy()
     }
@@ -400,11 +542,37 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            window.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+    private fun webXCacheDirectory(): File =
+        File(applicationInfo.dataDir, "app_webview/Default/Cache")
+
+    private fun directorySize(directory: File): Long {
+        if (!directory.exists()) return 0L
+        if (directory.isFile) return directory.length()
+        return directory.listFiles()?.sumOf { child ->
+            if (child.isDirectory) directorySize(child) else child.length()
+        } ?: 0L
+    }
+
+    private fun scanMediaFile(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        if (path.isNullOrBlank()) {
+            result.error("INVALID_PATH", "A saved file path is required.", null)
+            return
+        }
+        val file = File(path)
+        if (!file.isFile) {
+            result.success(false)
+            return
+        }
+        try {
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(file.absolutePath),
+                null
+            ) { _, _ -> }
+            result.success(true)
+        } catch (_: Throwable) {
+            result.success(false)
         }
     }
 
@@ -467,9 +635,63 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == VIDEO_PERMISSION_REQUEST) {
-            pendingPermissionResult?.success(hasVideoPermission())
-            pendingPermissionResult = null
+        when (requestCode) {
+            VIDEO_PERMISSION_REQUEST -> {
+                pendingPermissionResult?.success(hasVideoPermission())
+                pendingPermissionResult = null
+            }
+            STORAGE_PERMISSION_REQUEST -> {
+                pendingPermissionResult?.success(hasAllFilesPermission())
+                pendingPermissionResult = null
+            }
+            MODULE_PERMISSION_REQUEST -> {
+                val granted = Build.VERSION.SDK_INT < 33 ||
+                    checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+                pendingPermissionResult?.success(granted)
+                pendingPermissionResult = null
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            FILE_ACCESS_REQUEST -> {
+                pendingPermissionResult?.success(hasAllFilesPermission())
+                pendingPermissionResult = null
+            }
+            MEDIA_DELETE_REQUEST -> {
+                pendingDeleteResult?.success(resultCode == android.app.Activity.RESULT_OK)
+                pendingDeleteResult = null
+            }
+        }
+    }
+
+    private fun requestModulePermission(module: String, result: MethodChannel.Result) {
+        when (module.lowercase()) {
+            "media", "media hub" -> requestVideoPermission(result)
+            "file", "file hub" -> {
+                if (hasAllFilesPermission()) {
+                    result.success(true)
+                } else {
+                    pendingPermissionResult = result
+                    requestAllFilesPermission()
+                }
+            }
+            "share", "share hub" -> {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingPermissionResult = result
+                    requestPermissions(
+                        arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES),
+                        MODULE_PERMISSION_REQUEST
+                    )
+                } else {
+                    result.success(true)
+                }
+            }
+            else -> result.error("UNKNOWN_MODULE", "Unknown permission module.", null)
         }
     }
 
@@ -529,12 +751,26 @@ class MainActivity : FlutterActivity(), SensorEventListener {
     private fun requestAllFilesPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                    FILE_ACCESS_REQUEST
+                )
             } catch (_: Exception) {
-                try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (_: Exception) {}
+                try {
+                    startActivityForResult(
+                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        FILE_ACCESS_REQUEST
+                    )
+                } catch (error: Exception) {
+                    pendingPermissionResult?.error("FILE_ACCESS_SETTINGS", error.message, null)
+                    pendingPermissionResult = null
+                }
             }
         } else {
-            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_PERMISSION_REQUEST)
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                STORAGE_PERMISSION_REQUEST
+            )
         }
     }
 
@@ -559,7 +795,81 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         return list
     }
 
-    private fun shareFilesNative(paths: List<String>, preferNearby: Boolean) {
+    private fun getRealStorageStats(): Map<String, Long> {
+        val stats = StatFs(Environment.getExternalStorageDirectory().absolutePath)
+        val total = stats.totalBytes
+        val available = stats.availableBytes
+        return mapOf(
+            "totalBytes" to total,
+            "availableBytes" to available,
+            "usedBytes" to (total - available).coerceAtLeast(0L)
+        )
+    }
+
+    private fun getLocalWifiIp(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            val ordered = interfaces.sortedBy {
+                when {
+                    it.name.startsWith("wlan", true) -> 0
+                    it.name.startsWith("wifi", true) -> 1
+                    it.name.startsWith("eth", true) -> 2
+                    else -> 3
+                }
+            }
+            ordered.asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList().asSequence() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                ?.hostAddress
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openHotspotSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(Settings.Panel.ACTION_WIFI)
+        } else {
+            Intent(Settings.ACTION_WIFI_SETTINGS)
+        }
+        startActivity(intent)
+    }
+
+    private fun deleteMediaUri(uriOrPath: String, result: MethodChannel.Result) {
+        if (uriOrPath.isBlank()) {
+            result.success(false)
+            return
+        }
+        try {
+            if (uriOrPath.startsWith("content://")) {
+                val uri = Uri.parse(uriOrPath)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pendingDeleteResult = result
+                    val request = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
+                    startIntentSenderForResult(
+                        request.intentSender,
+                        MEDIA_DELETE_REQUEST,
+                        null,
+                        0,
+                        0,
+                        0
+                    )
+                } else {
+                    result.success(contentResolver.delete(uri, null, null) > 0)
+                }
+            } else {
+                val file = File(uriOrPath.removePrefix("file://"))
+                result.success(file.exists() && file.delete())
+            }
+        } catch (error: Exception) {
+            pendingDeleteResult = null
+            result.error("DELETE_FAILED", error.message, null)
+        }
+    }
+
+    private fun shareFilesNative(paths: List<String>) {
         if (paths.isEmpty()) return
         // Uses AndroidX FileProvider
         val uris = ArrayList<Uri>()
@@ -568,7 +878,13 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 uris.add(Uri.parse(p))
             } else {
                 val f = File(p.removePrefix("file://"))
-                if (f.exists()) uris.add(try { FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f) } catch (_: Exception) { Uri.fromFile(f) })
+                if (f.exists()) {
+                    try {
+                        uris.add(FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f))
+                    } catch (_: Exception) {
+                        // Never fall back to exposed file:// URIs.
+                    }
+                }
             }
         }
         if (uris.isEmpty()) return
@@ -585,13 +901,10 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        if (preferNearby) {
-            try {
-                startActivity(Intent(sendIntent).apply { setPackage("com.google.android.gms") })
-                return
-            } catch (_: Exception) {}
-        }
-        startActivity(Intent.createChooser(sendIntent, "Orixon Direct Beam").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        startActivity(
+            Intent.createChooser(sendIntent, "Send via ORIXON Share")
+                .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        )
     }
 
     private fun openFileExternal(path: String, mimeType: String?) {
@@ -612,8 +925,8 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             }
             val apkUri = try {
                 FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
-            } catch (_: Exception) {
-                Uri.fromFile(f)
+            } catch (error: Exception) {
+                throw IllegalStateException("Unable to create a secure file share URI.", error)
             }
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
@@ -624,11 +937,11 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             } catch (_: Throwable) {}
             return
         }
-        val uri = try {
-            FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", f)
-        } catch (_: Exception) {
-            Uri.fromFile(f)
-        }
+        val uri = FileProvider.getUriForFile(
+            this@MainActivity,
+            "$packageName.fileprovider",
+            f
+        )
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType ?: "*/*")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -710,29 +1023,62 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         return try {
             val scheme = uri.scheme?.lowercase() ?: ""
             if (scheme == "http" || scheme == "https") {
-                uri.toString()
+                if (uri.host.isNullOrBlank() || !uri.userInfo.isNullOrEmpty()) null else uri.toString()
             } else if (scheme == "file") {
                 uri.path
             } else if (scheme == "content") {
                 var displayName = "orixon_media_${System.currentTimeMillis()}"
-                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                         if (idx >= 0) {
-                            val name = c.getString(idx)
+                            val name = cursor.getString(idx)
                             if (!name.isNullOrBlank()) displayName = name
                         }
                     }
                 }
-                val safeName = displayName.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                val safeBase = displayName
+                    .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                    .trim()
+                    .take(180)
+                    .let { if (it.isBlank() || it == "." || it == "..") "orixon_media_${System.currentTimeMillis()}" else it }
                 val dir = File(cacheDir, "orixon_incoming").apply { mkdirs() }
-                val outFile = File(dir, safeName)
-                contentResolver.openInputStream(uri)?.use { input ->
-                    outFile.outputStream().use { output -> input.copyTo(output) }
+                var outFile = File(dir, safeBase)
+                var suffix = 1
+                while (outFile.exists()) {
+                    val dot = safeBase.lastIndexOf('.')
+                    val stem = if (dot > 0) safeBase.substring(0, dot) else safeBase
+                    val ext = if (dot > 0) safeBase.substring(dot) else ""
+                    outFile = File(dir, "$stem ($suffix)$ext")
+                    suffix++
                 }
-                if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
+                val input = contentResolver.openInputStream(uri) ?: return null
+                var copied = 0L
+                try {
+                    outFile.outputStream().use { output ->
+                        input.use { source ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                copied += count
+                                if (copied > 256L * 1024L * 1024L) {
+                                    throw IllegalStateException("Shared file exceeds the 256 MB import limit.")
+                                }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                    if (copied > 0L) outFile.absolutePath else {
+                        outFile.delete()
+                        null
+                    }
+                } catch (error: Throwable) {
+                    outFile.delete()
+                    throw error
+                }
             } else {
-                uri.path
+                null
             }
         } catch (_: Throwable) {
             null
@@ -759,6 +1105,26 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         }
         handleIncomingIntent(intent)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        playerControlChannel = MethodChannel(messenger, PLAYER_CONTROL_CHANNEL)
+        playerControlChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "requestAudioFocus" -> result.success(requestPlaybackAudioFocus())
+                "abandonAudioFocus" -> {
+                    abandonPlaybackAudioFocus()
+                    result.success(true)
+                }
+                "updateMediaSession" -> {
+                    updateMediaSession(call)
+                    result.success(true)
+                }
+                "releaseMediaSession" -> {
+                    releaseMediaSession()
+                    abandonPlaybackAudioFocus()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -766,6 +1132,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 "hasVideoPermission" -> result.success(hasVideoPermission())
                 "requestVideoPermission" -> requestVideoPermission(result)
                 "getVideoThumbnail" -> getVideoThumbnail(call, result)
+                "scanMediaFile" -> scanMediaFile(call, result)
                 "getNetworkStatus" -> result.success(getNetworkStatus())
                 "scanVideos" -> try { result.success(queryInternalVideos()) } catch (e: Exception) { result.error("SCAN_FAILED", e.message, null) }
                 else -> result.notImplemented()
@@ -774,6 +1141,19 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
         MethodChannel(messenger, SYS_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "scanMediaFile" -> scanMediaFile(call, result)
+                "getWebXCacheBytes" -> result.success(webXCacheDirectory().let { directorySize(it) })
+                "clearWebXCache" -> {
+                    try {
+                        val active = WebxViewHolder.activeWebView
+                        active?.clearCacheOnly()
+                        webXCacheDirectory().deleteRecursively()
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                }
+                "hasMotionSensors" -> result.success(hasMotionSensors())
                 "startVrGyro" -> {
                     startVrGyroTracking()
                     result.success(true)
@@ -790,20 +1170,15 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     openUrlExternal(u)
                     result.success(true)
                 }
-                "setStartupVolume75" -> {
-                    forceStartupVolumeTo75Percent()
-                    result.success(true)
-                }
                 "getDeviceVolumePercent" -> {
-                    var pct = 75.0
-                    try {
+                    val pct = try {
                         val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         if (am != null) {
                             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                            pct = (curVol.toDouble() / maxVol.toDouble()) * 100.0
-                        }
-                    } catch (_: Throwable) {}
+                            (curVol.toDouble() / maxVol.toDouble()) * 100.0
+                        } else null
+                    } catch (_: Throwable) { null }
                     result.success(pct)
                 }
                 "setDeviceVolumePercent" -> {
@@ -840,6 +1215,32 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                         result.success(false)
                     }
                 }
+                "getHdrDisplayCapabilities" -> {
+                    val hdrInfo = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            val caps = window.decorView.display?.hdrCapabilities
+                            mapOf(
+                                "supported" to (caps?.supportedHdrTypes?.isNotEmpty() == true),
+                                "types" to (caps?.supportedHdrTypes?.toList() ?: emptyList<Int>()),
+                                "desiredMaxLuminance" to (caps?.desiredMaxLuminance ?: 0.0f),
+                                "desiredMaxAverageLuminance" to (caps?.desiredMaxAverageLuminance ?: 0.0f),
+                                "desiredMinLuminance" to (caps?.desiredMinLuminance ?: 0.0f)
+                            )
+                        } else {
+                            mapOf("supported" to false, "types" to emptyList<Int>())
+                        }
+                    } catch (_: Throwable) {
+                        mapOf("supported" to false, "types" to emptyList<Int>())
+                    }
+                    result.success(hdrInfo)
+                }
+                "getWindowBrightness" -> {
+                    val brightness = try {
+                        val value = window.attributes.screenBrightness
+                        if (value >= 0f) (value * 100.0f).toDouble() else 100.0
+                    } catch (_: Throwable) { 100.0 }
+                    result.success(brightness)
+                }
                 "setWindowBrightness" -> {
                     val b = (call.argument<Number>("brightness")?.toFloat() ?: -1.0f)
                     mainHandler.post {
@@ -851,33 +1252,40 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     }
                     result.success(true)
                 }
-                "deleteMediaUri" -> {
-                    val uriOrPath = call.argument<String>("uri") ?: ""
-                    var deleted = false
-                    try {
-                        if (uriOrPath.startsWith("content://")) {
-                            deleted = contentResolver.delete(Uri.parse(uriOrPath), null, null) > 0
-                        } else if (uriOrPath.isNotEmpty()) {
-                            val f = File(uriOrPath.removePrefix("file://"))
-                            if (f.exists()) deleted = f.delete()
-                        }
-                    } catch (_: Throwable) {}
-                    result.success(deleted)
+                "deleteMediaUri" -> deleteMediaUri(call.argument<String>("uri") ?: "", result)
+                "setScreenLocked", "setPlayerScreenLocked" -> {
+                    isPlayerScreenLocked = call.argument<Boolean>("locked") ?: false
+                    result.success(true)
                 }
-                "setScreenLocked" -> { isPlayerScreenLocked = call.argument<Boolean>("locked") ?: false; result.success(true) }
                 "setTvInterfaceMode" -> { saveTvInterfacePref(call.argument<Boolean>("enabled") ?: false); applyGyroBaselineMode(); result.success(true) }
+                "requestModulePermission" -> requestModulePermission(call.argument<String>("module") ?: "", result)
+                "getRealStorageStats" -> result.success(getRealStorageStats())
+                "getLocalWifiIp" -> result.success(getLocalWifiIp())
+                "openHotspotSettings" -> {
+                    try { openHotspotSettings(); result.success(true) }
+                    catch (error: Exception) { result.error("HOTSPOT_SETTINGS", error.message, null) }
+                }
                 "hasAllFilesPermission" -> result.success(hasAllFilesPermission())
                 "requestAllFilesPermission" -> { requestAllFilesPermission(); result.success(true) }
                 "getStorageRoots" -> result.success(getStorageRoots())
                 "shareFiles" -> {
                     val paths = (call.argument<List<*>>("paths"))?.map { it.toString() } ?: emptyList()
-                    val preferNearby = call.argument<Boolean>("preferNearby") ?: false
-                    shareFilesNative(paths, preferNearby)
+                    shareFilesNative(paths)
+                    result.success(true)
+                }
+                "shareFileExternal" -> {
+                    val paths = (call.argument<List<*>>("paths"))?.map { it.toString() }
+                        ?: listOfNotNull(call.argument<String>("path"))
+                    shareFilesNative(paths)
                     result.success(true)
                 }
                 "openFileExternal" -> {
-                    openFileExternal(call.argument<String>("path") ?: "", call.argument<String>("mimeType"))
-                    result.success(true)
+                    try {
+                        openFileExternal(call.argument<String>("path") ?: "", call.argument<String>("mimeType"))
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("OPEN_FILE_FAILED", error.message, null)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -911,6 +1319,10 @@ object WebxViewHolder {
                 "reload" -> { view.reload(); result.success(true) }
                 "setAdBlock" -> { view.adBlockEnabled = call.argument<Boolean>("enabled") ?: true; result.success(true) }
                 "setDesktopMode" -> { view.setDesktopMode(call.argument<Boolean>("desktop") ?: false); result.success(true) }
+                "clearCache" -> view.clearBrowsingData { result.success(true) }
+                "evalJs" -> view.evaluateJs(call.argument<String>("script") ?: "") { value ->
+                    result.success(value)
+                }
                 "clickAt" -> {
                     val x = (call.argument<Double>("x") ?: 0.0).toFloat()
                     val y = (call.argument<Double>("y") ?: 0.0).toFloat()
@@ -959,17 +1371,22 @@ class OrixonWebxPlatformView(
     init {
         webView.setBackgroundColor(Color.parseColor("#080E1A"))
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
 
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = true
-            allowContentAccess = true
+            databaseEnabled = false
+            mediaPlaybackRequiresUserGesture = true
+            allowFileAccess = false
+            allowContentAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
@@ -988,6 +1405,17 @@ class OrixonWebxPlatformView(
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val target = request?.url ?: return true
+                val scheme = target.scheme?.lowercase()
+                // The browser must never navigate to file:, content:, javascript:, or app-specific schemes.
+                return scheme != "https" && scheme != "http" ||
+                    target.host.isNullOrBlank() || !target.userInfo.isNullOrEmpty()
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 mainHandler.post { WebxViewHolder.channel?.invokeMethod("onPageStarted", mapOf("url" to (url ?: ""))) }
@@ -997,8 +1425,9 @@ class OrixonWebxPlatformView(
                 mainHandler.post { WebxViewHolder.channel?.invokeMethod("onPageFinished", mapOf("url" to (url ?: ""), "title" to (view?.title ?: ""))) }
             }
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val reqUrl = request?.url?.toString()?.lowercase() ?: return null
-                if (adBlockEnabled && adDomains.any { reqUrl.contains(it) }) {
+                val host = request?.url?.host?.lowercase() ?: return null
+                val isAdHost = adDomains.any { host == it || host.endsWith(".$it") }
+                if (adBlockEnabled && isAdHost) {
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -1007,20 +1436,30 @@ class OrixonWebxPlatformView(
 
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
             mainHandler.post {
-                WebxViewHolder.channel?.invokeMethod("onDownloadRequested", mapOf(
-                    "url" to (url ?: ""),
+                val downloadUrl = url ?: return@post
+                WebxViewHolder.channel?.invokeMethod("onDownloadStart", mapOf(
+                    "url" to downloadUrl,
+                    "fileName" to URLUtil.guessFileName(downloadUrl, contentDisposition ?: "", mimeType ?: ""),
                     "userAgent" to (userAgent ?: ""),
-                    "contentDisposition" to (contentDisposition ?: ""),
                     "mimeType" to (mimeType ?: ""),
                     "contentLength" to contentLength
                 ))
             }
         }
 
-        webView.loadUrl(initialUrl)
+        loadUrl(initialUrl)
     }
 
-    fun loadUrl(url: String) = webView.loadUrl(url)
+    fun loadUrl(url: String) {
+        val target = try { Uri.parse(url) } catch (_: Exception) { null }
+        val scheme = target?.scheme?.lowercase()
+        if (target != null &&
+            (scheme == "https" || scheme == "http") &&
+            !target.host.isNullOrBlank() &&
+            target.userInfo.isNullOrEmpty()) {
+            webView.loadUrl(target.toString())
+        }
+    }
     fun goBack() { if (webView.canGoBack()) webView.goBack() }
     fun goForward() { if (webView.canGoForward()) webView.goForward() }
     fun reload() = webView.reload()
@@ -1032,6 +1471,32 @@ class OrixonWebxPlatformView(
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         }
         webView.reload()
+    }
+
+    fun evaluateJs(script: String, callback: (String?) -> Unit) {
+        webView.evaluateJavascript(script) { value -> callback(value) }
+    }
+
+    fun clearCacheOnly() {
+        webView.post {
+            webView.stopLoading()
+            webView.clearCache(true)
+        }
+    }
+
+    fun clearBrowsingData(callback: () -> Unit) {
+        webView.post {
+            webView.stopLoading()
+            webView.clearCache(true)
+            webView.clearHistory()
+            webView.clearFormData()
+            webView.clearSslPreferences()
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies {
+                CookieManager.getInstance().flush()
+                callback()
+            }
+        }
     }
 
     fun simulateClick(x: Float, y: Float) {

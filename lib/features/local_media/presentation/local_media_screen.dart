@@ -1,10 +1,13 @@
 import '../../file_hub/presentation/file_hub_screen.dart';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' show Value;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -13,7 +16,9 @@ import '../../../core/theme/app_theme.dart';
 import 'local_media_player_screen.dart';
 
 class LocalMediaScreen extends ConsumerStatefulWidget {
-  const LocalMediaScreen({super.key});
+  const LocalMediaScreen({super.key, this.onBack});
+
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<LocalMediaScreen> createState() => _LocalMediaScreenState();
@@ -22,15 +27,30 @@ class LocalMediaScreen extends ConsumerStatefulWidget {
 class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   bool _isScanning = false;
   bool _isListView = false;
-  int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Continue Watching
-  String _searchQuery = '';
+  int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Recently Played
+  String _sortMode = 'Recently Played';
+  final Set<int> _selectedVideoIds = {};
+  final String _searchQuery = '';
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
+
+  bool get _usesAndroidMediaStore =>
+      Platform.isAndroid || defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scanVideos();
+    if (_usesAndroidMediaStore) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scanVideos();
+      });
+    }
+  }
+
+  void _toggleVideoSelection(MediaFile video) {
+    setState(() {
+      if (!_selectedVideoIds.add(video.id)) {
+        _selectedVideoIds.remove(video.id);
+      }
     });
   }
 
@@ -58,6 +78,47 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     setState(() => _isScanning = true);
 
     try {
+      if (!_usesAndroidMediaStore) {
+        // iOS and desktop platforms do not expose Android MediaStore. Let the
+        // user explicitly choose accessible video files instead of invoking
+        // an Android-only MethodChannel or requesting broad filesystem access.
+        final selection = await FilePicker.pickFiles(
+          type: FileType.video,
+        );
+        if (selection.isEmpty) return;
+
+        final repository = ref.read(localMediaRepositoryProvider);
+        var importedCount = 0;
+        for (final selected in selection) {
+          final path = selected.path;
+          if (path == null || path.isEmpty) continue;
+          final file = File(path);
+          if (!await file.exists()) continue;
+          final stat = await file.stat();
+          if (stat.type != FileSystemEntityType.file) continue;
+          final parentParts = file.parent.path
+              .split(Platform.pathSeparator)
+              .where((part) => part.isNotEmpty)
+              .toList(growable: false);
+          final folderName = parentParts.isEmpty ? '' : parentParts.last;
+          await repository.upsertScannedFile(
+            filePath: path,
+            fileName: selected.name,
+            folderName: folderName,
+            sizeBytes: stat.size,
+          );
+          importedCount++;
+        }
+
+        if (!mounted) return;
+        _thumbnailCache.clear();
+        ref.invalidate(localMediaFilesProvider);
+        _showScanMessage(
+          'Selected ${selection.length} items • Imported $importedCount playable videos.',
+        );
+        return;
+      }
+
       final scanner = ref.read(androidMediaStoreScannerProvider);
       var hasPermission = await scanner.hasVideoPermission();
 
@@ -95,12 +156,28 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   }
 
   Future<Uint8List?> _getCachedThumbnail(String filePath) {
-    return _thumbnailCache.putIfAbsent(
-      filePath,
-      () => ref
+    if (!_usesAndroidMediaStore) return Future.value(null);
+    return _thumbnailCache.putIfAbsent(filePath, () async {
+      final temporary = await getTemporaryDirectory();
+      final directory = Directory('${temporary.path}/orixon_thumbnails');
+      await directory.create(recursive: true);
+      final key = filePath.hashCode.toUnsigned(32).toRadixString(16);
+      final cachedFile = File('${directory.path}/$key.jpg');
+      if (await cachedFile.exists()) {
+        try {
+          return await cachedFile.readAsBytes();
+        } catch (_) {}
+      }
+      final bytes = await ref
           .read(androidMediaStoreScannerProvider)
-          .getVideoThumbnail(filePath, maxWidth: 320, maxHeight: 180),
-    );
+          .getVideoThumbnail(filePath, maxWidth: 512, maxHeight: 288);
+      if (bytes != null) {
+        try {
+          await cachedFile.writeAsBytes(bytes, flush: false);
+        } catch (_) {}
+      }
+      return bytes;
+    });
   }
 
   String _formatPosition(int ms) {
@@ -123,7 +200,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0A1324),
+      backgroundColor: const Color(0xFF080D18),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -160,36 +237,47 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
               const Divider(height: 1, color: Colors.white12),
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF38BDF8)),
+                leading: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF20C6B7)),
                 title: const Text('Play Video', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.pop(ctx);
                   _openPlayer(playlist, index);
                 },
               ),
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
-                title: const Text(
-                  'Delete Video',
-                  style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w900),
+              if (_usesAndroidMediaStore) ...[
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
+                  title: const Text(
+                    'Delete Video',
+                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w900),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _confirmDeleteVideo(video);
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _confirmDeleteVideo(video);
-                },
-              ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.drive_file_rename_outline_rounded, color: Colors.white70),
+                  title: const Text('Rename Video', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _promptRenameVideo(video);
+                  },
+                ),
+              ] else
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.remove_circle_outline_rounded, color: Colors.white70),
+                  title: const Text('Remove from Library', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _removeVideoFromLibrary(video);
+                  },
+                ),
               ListTile(
-                dense: true,
-                leading: const Icon(Icons.drive_file_rename_outline_rounded, color: Colors.white70),
-                title: const Text('Rename Video', style: TextStyle(fontWeight: FontWeight.w700)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _promptRenameVideo(video);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.hub_rounded, color: Color(0xFF38BDF8)),
+                leading: const Icon(Icons.hub_rounded, color: Color(0xFF20C6B7)),
                 title: const Text(
                   'Share via Orixon Share Hub',
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
@@ -215,13 +303,37 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 leading: const Icon(Icons.share_rounded, color: Colors.white70),
                 title: const Text('Share Video', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () async {
+                  final renderBox = ctx.findRenderObject() as RenderBox?;
+                  final screenSize = MediaQuery.sizeOf(ctx);
+                  final shareOrigin = renderBox != null
+                      ? renderBox.localToGlobal(Offset.zero) & renderBox.size
+                      : Rect.fromCenter(
+                          center: Offset(screenSize.width / 2, screenSize.height / 2),
+                          width: 1,
+                          height: 1,
+                        );
                   Navigator.pop(ctx);
                   try {
-                    const ch = MethodChannel('com.example.orixon/system_tools');
-                    await ch.invokeMethod('shareFiles', {
-                      'paths': [video.filePath],
-                      'preferNearby': false,
-                    });
+                    if (_usesAndroidMediaStore) {
+                      const ch = MethodChannel('com.example.orixon/system_tools');
+                      await ch.invokeMethod('shareFiles', {
+                        'paths': [video.filePath],
+                        'preferNearby': false,
+                      });
+                    } else if (Platform.isLinux) {
+                      _showScanMessage(
+                        'Linux file sharing is not supported by the system share service yet. Use Orixon Share Hub instead.',
+                        isError: true,
+                      );
+                    } else {
+                      await SharePlus.instance.share(
+                        ShareParams(
+                          files: [XFile(video.filePath)],
+                          text: video.fileName,
+                          sharePositionOrigin: shareOrigin,
+                        ),
+                      );
+                    }
                   } catch (e) {
                     _showScanMessage('Share not available: $e', isError: true);
                   }
@@ -236,7 +348,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   showDialog<void>(
                     context: context,
                     builder: (dCtx) => AlertDialog(
-                      backgroundColor: const Color(0xFF0D172A),
+                      backgroundColor: const Color(0xFF101A2A),
                       title: const Text('Video Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       content: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -272,7 +384,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     final newName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('Rename Video', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: TextField(
           controller: ctrl,
@@ -312,11 +424,23 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     }
   }
 
+  Future<void> _removeVideoFromLibrary(MediaFile video) async {
+    try {
+      final db = ref.read(appDatabaseProvider);
+      await (db.delete(db.mediaFiles)..where((t) => t.id.equals(video.id))).go();
+      _thumbnailCache.remove(video.filePath);
+      ref.invalidate(localMediaFilesProvider);
+      _showScanMessage('Removed ${video.fileName} from your library. Original file was kept.');
+    } catch (error) {
+      _showScanMessage('Could not remove video from library: $error', isError: true);
+    }
+  }
+
   Future<void> _confirmDeleteVideo(MediaFile video) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('Delete Video?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: Text('Delete "${video.fileName}" permanently?'),
         actions: [
@@ -332,8 +456,22 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     if (confirm != true) return;
     try {
       const sysCh = MethodChannel('com.example.orixon/system_tools');
-      await sysCh.invokeMethod('deleteMediaUri', {'uri': video.filePath});
-    } catch (_) {}
+      final deleted = await sysCh.invokeMethod<bool>(
+            'deleteMediaUri',
+            {'uri': video.filePath},
+          ) ??
+          false;
+      if (!deleted) {
+        _showScanMessage(
+          'Delete was not completed. The file may need system approval.',
+          isError: true,
+        );
+        return;
+      }
+    } catch (error) {
+      _showScanMessage('Delete failed: $error', isError: true);
+      return;
+    }
     try {
       final db = ref.read(appDatabaseProvider);
       await (db.delete(db.mediaFiles)..where((t) => t.id.equals(video.id))).go();
@@ -368,8 +506,13 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
         decoration: const BoxDecoration(
           gradient: RadialGradient(
             center: Alignment(0.55, -0.65),
-            radius: 1.25,
-            colors: [Color(0x331A1238), Colors.transparent],
+            radius: 1.3,
+            colors: [
+              Color(0x2220C6B7),
+              Color(0x110B2340),
+              Colors.transparent,
+            ],
+            stops: [0.0, 0.48, 1.0],
           ),
         ),
         child: SafeArea(
@@ -378,49 +521,40 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top Android TV OS Media Hub Header Bar
+                // Top Android TV Media Hub Header Bar
                 Wrap(
                   spacing: 12,
                   runSpacing: 10,
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 36,
-                          height: 36,
-                          child: CustomPaint(painter: _OrixonBrandLogoPainter()),
-                        ),
-                        const SizedBox(width: 14),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'MEDIA HUB',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 23,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.1,
-                              ),
-                            ),
-                            SizedBox(height: 3),
-                            Text(
-                              'Your videos, all in one place',
-                              style: TextStyle(
-                                color: AppTheme.muted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                    const Text(
+                      'MEDIA HUB',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.1,
+                      ),
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (_selectedVideoIds.isNotEmpty) ...[
+                          Text(
+                            '${_selectedVideoIds.length} selected',
+                            style: const TextStyle(
+                              color: AppTheme.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Clear selection',
+                            onPressed: () => setState(_selectedVideoIds.clear),
+                            icon: const Icon(Icons.close_rounded, color: AppTheme.accent),
+                          ),
+                        ],
                         IconButton(
                           tooltip: _isListView ? 'Grid view' : 'List view',
                           onPressed: () =>
@@ -445,7 +579,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 )
                               : const Icon(Icons.refresh_rounded, size: 17),
                           label: Text(
-                            _isScanning ? 'SCANNING...' : 'RESCAN',
+                            _isScanning ? 'SCANNING...' : (_usesAndroidMediaStore ? 'RESCAN' : 'ADD VIDEOS'),
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
@@ -461,19 +595,24 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 // Filter Chips & Section Label Row
                 Row(
                   children: [
-                    const Text(
-                      'VIDEO LIBRARY',
-                      style: TextStyle(
-                        color: AppTheme.muted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
                     _buildFilterChip('All Videos', 0),
                     const SizedBox(width: 8),
-                    _buildFilterChip('Continue Watching', 1),
+                    _buildFilterChip('Recently Played', 1),
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      tooltip: 'Sort videos',
+                      initialValue: _sortMode,
+                      onSelected: (value) => setState(() => _sortMode = value),
+                      color: const Color(0xFF101A2A),
+                      icon: const Icon(Icons.sort_rounded, color: AppTheme.accent),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'Recently Played', child: Text('Recently Played')),
+                        PopupMenuItem(value: 'Recently Added', child: Text('Recently Added')),
+                        PopupMenuItem(value: 'Name', child: Text('Name')),
+                        PopupMenuItem(value: 'Largest', child: Text('Largest File')),
+                        PopupMenuItem(value: 'Longest', child: Text('Longest Duration')),
+                      ],
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -510,8 +649,10 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 ),
                               ),
                               const SizedBox(height: 7),
-                              const Text(
-                                'Videos on this device will appear here after scanning.',
+                              Text(
+                                _usesAndroidMediaStore
+                                    ? 'Videos on this device will appear here after scanning.'
+                                    : 'Choose video files with ADD VIDEOS to add them to your library.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: AppTheme.muted,
@@ -524,9 +665,14 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                       }
 
                       final filtered = mediaFiles.where((v) {
-                        if (_selectedFilterIndex == 1 &&
-                            v.lastPositionMs <= 10000) {
-                          return false;
+                        if (_selectedFilterIndex == 1) {
+                          final duration = v.durationMs;
+                          final position = v.lastPositionMs;
+                          if (duration <= 0 ||
+                              position <= 2000 ||
+                              position >= duration * 0.95) {
+                            return false;
+                          }
                         }
                         if (_searchQuery.trim().isNotEmpty &&
                             !v.fileName.toLowerCase().contains(
@@ -536,6 +682,25 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                         }
                         return true;
                       }).toList();
+
+                      switch (_sortMode) {
+                        case 'Recently Added':
+                          filtered.sort((a, b) => b.dateAdded.compareTo(a.dateAdded));
+                          break;
+                        case 'Name':
+                          filtered.sort((a, b) => a.fileName.toLowerCase().compareTo(b.fileName.toLowerCase()));
+                          break;
+                        case 'Largest':
+                          filtered.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
+                          break;
+                        case 'Longest':
+                          filtered.sort((a, b) => b.durationMs.compareTo(a.durationMs));
+                          break;
+                        default:
+                          filtered.sort((a, b) =>
+                              (b.lastPlayedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+                                  .compareTo(a.lastPlayedAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
+                      }
 
                       if (filtered.isEmpty) {
                         return const Center(
@@ -549,7 +714,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                       if (_isListView) {
                         return ListView.separated(
                           itemCount: filtered.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final video = filtered[index];
@@ -562,8 +727,16 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                               resumeLabel: video.lastPositionMs > 10000
                                   ? _formatPosition(video.lastPositionMs)
                                   : null,
-                              onTap: () => _openPlayer(filtered, index),
-                              onLongPress: () => _showVideoOptionsSheet(filtered, index),
+                              isSelected: _selectedVideoIds.contains(video.id),
+                              onTap: () {
+                                if (_selectedVideoIds.isNotEmpty) {
+                                  _toggleVideoSelection(video);
+                                } else {
+                                  _openPlayer(filtered, index);
+                                }
+                              },
+                              onLongPress: () => _toggleVideoSelection(video),
+                              onDoubleTap: () => _showVideoOptionsSheet(filtered, index),
                             );
                           },
                         );
@@ -607,8 +780,15 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 resumeLabel: video.lastPositionMs > 10000
                                     ? _formatPosition(video.lastPositionMs)
                                     : null,
-                                onTap: () => _openPlayer(filtered, index),
-                              onLongPress: () => _showVideoOptionsSheet(filtered, index),
+                                isSelected: _selectedVideoIds.contains(video.id),
+                                onTap: () {
+                                  if (_selectedVideoIds.isNotEmpty) {
+                                    _toggleVideoSelection(video);
+                                  } else {
+                                    _openPlayer(filtered, index);
+                                  }
+                                },
+                                onLongPress: () => _toggleVideoSelection(video),
                               );
                             },
                           );
@@ -662,6 +842,8 @@ class _MediaHubCard extends StatefulWidget {
     required this.thumbnailFuture,
     required this.onTap,
     this.onLongPress,
+    this.onDoubleTap,
+    this.isSelected = false,
     this.resumeLabel,
   });
 
@@ -670,6 +852,8 @@ class _MediaHubCard extends StatefulWidget {
   final Future<Uint8List?> thumbnailFuture;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onDoubleTap;
+  final bool isSelected;
   final String? resumeLabel;
 
   @override
@@ -682,7 +866,7 @@ class _MediaHubCardState extends State<_MediaHubCard> {
 
   @override
   Widget build(BuildContext context) {
-    final active = _focused || _hovered;
+    final active = _focused || _hovered || widget.isSelected;
 
     return FocusableActionDetector(
       onShowFocusHighlight: (v) => setState(() => _focused = v),
@@ -698,6 +882,7 @@ class _MediaHubCardState extends State<_MediaHubCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
+        onDoubleTap: widget.onDoubleTap,
         child: AnimatedScale(
           scale: active ? 1.03 : 1.0,
           duration: const Duration(milliseconds: 180),
@@ -915,12 +1100,12 @@ class _OrixonBrandLogoPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..shader = const SweepGradient(
         colors: [
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
-          Color(0xFF0284C7),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
         ],
       ).createShader(rect);
     canvas.drawArc(rect, 0, 6.283185, false, ringPaint);

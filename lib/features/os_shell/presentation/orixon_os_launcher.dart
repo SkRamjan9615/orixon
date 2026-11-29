@@ -1,10 +1,7 @@
 import '../../live_tv/presentation/widgets/live_tv_player.dart';
-import 'dart:typed_data';
-import 'package:media_kit/media_kit.dart' as mk;
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,10 +20,10 @@ import '../../webx/presentation/webx_browser_screen.dart';
 
 class OsTokens {
   static const Color bgBase = Colors.transparent;
-  static const Color surface = Color(0xFF0C1526);
-  static const Color cyan = Color(0xFF26E7FF);
+  static const Color surface = Color(0xFF101A2A);
+  static const Color cyan = Color(0xFF20C6B7);
   static const Color purple = Color(0xFFD552FF);
-  static const Color gold = Color(0xFFF59E0B);
+  static const Color gold = Color(0xFFD6AE58);
   static const Color liveGreen = Color(0xFF10B981);
   static const Color textSoft = Color(0xFFCBD5E1);
 }
@@ -48,207 +45,143 @@ class OrixonOsLauncher extends ConsumerStatefulWidget {
 }
 
 class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   int _navIndex = 0;
   bool _showAllRecentChannels = false;
-  String _networkType = 'offline';
-  bool _screensaverActive = false;
-  bool _showStartupIntro = true;
-  double _introProgress = 0.0;
-  Timer? _introTimer;
-  mk.Player? _chimePlayer;
+  final Map<String, bool> _moduleEnabled = {
+    'TV module': true,
+    'Media Hub module': true,
+    'File Hub module': true,
+    'Share Hub module': true,
+    'WebX module': true,
+  };
+  bool _doubleBackToExit = true;
+  DateTime? _lastBackPressedAt;
 
-  void _startNetflixStyleIntro() {
-    if (!widget.enablePlayback) {
-      _showStartupIntro = false;
-      return;
-    }
-    _playSoftStartupChime();
-    const totalMs = 2200;
-    const stepMs = 16;
-    var elapsed = 0;
-    _introTimer = Timer.periodic(const Duration(milliseconds: stepMs), (t) {
-      elapsed += stepMs;
-      if (!mounted) {
-        t.cancel();
-        return;
-      }
-      if (elapsed >= totalMs) {
-        t.cancel();
-        setState(() {
-          _introProgress = 1.0;
-          _showStartupIntro = false;
-        });
-      } else {
-        setState(() => _introProgress = elapsed / totalMs);
-      }
-    });
-  }
-
-  Future<void> _playSoftStartupChime() async {
+  Future<void> _loadWorkspaceSettings() async {
     try {
-      if (Platform.isAndroid) {
-        const sysCh = MethodChannel('com.example.orixon/system_tools');
-        unawaited(sysCh.invokeMethod('setStartupVolume75'));
-      }
-      final tmpFile = File('${Directory.systemTemp.path}/orixon_startup_chime_75.wav');
-      if (!tmpFile.existsSync()) {
-        const sampleRate = 22050;
-        const durationSec = 1.45;
-        final numSamples = (sampleRate * durationSec).toInt();
-        final pcm = ByteData(numSamples * 2);
-        for (var i = 0; i < numSamples; i++) {
-          final t = i / sampleRate;
-          final attack = (t / 0.08).clamp(0.0, 1.0);
-          final decay = math.exp(-t * 1.85);
-          final env = attack * decay * 0.92; // Full rich 92% normalized wave
-          // Rich Netflix/Cinema harmonic chord (A2, E3, A3, C#4, E4, A4)
-          final wave = 0.28 * math.sin(2 * math.pi * 110.0 * t) +
-              0.24 * math.sin(2 * math.pi * 220.0 * t) +
-              0.20 * math.sin(2 * math.pi * 329.63 * t) +
-              0.14 * math.sin(2 * math.pi * 440.0 * t) +
-              0.09 * math.sin(2 * math.pi * 554.37 * t) +
-              0.05 * math.sin(2 * math.pi * 659.25 * t);
-          final sample = (wave * env * 32767).round().clamp(-32768, 32767);
-          pcm.setInt16(i * 2, sample, Endian.little);
+      final rows = await widget.database.select(widget.database.appSettings).get();
+      final values = {for (final row in rows) row.key: row.value};
+      if (!mounted) return;
+      setState(() {
+        for (final module in _moduleEnabled.keys) {
+          _moduleEnabled[module] =
+              values['System & Advanced::$module'] != 'false';
         }
-        final wavHeader = ByteData(44);
-        final dataSize = numSamples * 2;
-        wavHeader.setUint32(0, 0x52494646, Endian.big);
-        wavHeader.setUint32(4, 36 + dataSize, Endian.little);
-        wavHeader.setUint32(8, 0x57415645, Endian.big);
-        wavHeader.setUint32(12, 0x666d7420, Endian.big);
-        wavHeader.setUint32(16, 16, Endian.little);
-        wavHeader.setUint16(20, 1, Endian.little);
-        wavHeader.setUint16(22, 1, Endian.little);
-        wavHeader.setUint32(24, sampleRate, Endian.little);
-        wavHeader.setUint32(28, sampleRate * 2, Endian.little);
-        wavHeader.setUint16(32, 2, Endian.little);
-        wavHeader.setUint16(34, 16, Endian.little);
-        wavHeader.setUint32(36, 0x64617461, Endian.big);
-        wavHeader.setUint32(40, dataSize, Endian.little);
-
-        final wavBytes = Uint8List(44 + dataSize);
-        wavBytes.setRange(0, 44, wavHeader.buffer.asUint8List());
-        wavBytes.setRange(44, 44 + dataSize, pcm.buffer.asUint8List());
-        await tmpFile.writeAsBytes(wavBytes, flush: true);
-      }
-
-      mk.MediaKit.ensureInitialized();
-      _chimePlayer = mk.Player();
-      await _chimePlayer!.setVolume(75.0);
-      await _chimePlayer!.open(mk.Media(tmpFile.path), play: true);
-      Future.delayed(const Duration(milliseconds: 1900), () {
-        _chimePlayer?.dispose();
-        _chimePlayer = null;
+        _doubleBackToExit =
+            values['System & Advanced::Double-Back to Exit'] != 'false';
       });
     } catch (_) {}
   }
 
-  Widget _buildNetflixStyleStartupOverlay() {
-    // 0.0 -> 0.45: Ribbon 'O' spins & scales in from 0.4 to 1.0
-    // 0.45 -> 0.75: 'ORIXON' wordmark glows & expands letter-spacing
-    // 0.75 -> 1.0: Netflix-style zoom-through (scale 1.0 -> 9.0) & fade out!
-    final p = _introProgress.clamp(0.0, 1.0);
-    final isZoomPhase = p > 0.74;
-    final zoomT = isZoomPhase ? ((p - 0.74) / 0.26).clamp(0.0, 1.0) : 0.0;
-    final entryT = (p / 0.45).clamp(0.0, 1.0);
-    final easeEntry = 1.0 - math.pow(1.0 - entryT, 3).toDouble();
+  bool _moduleIsEnabled(String key) => _moduleEnabled[key] ?? true;
+  String _networkType = 'offline';
+  bool _screensaverActive = false;
+  bool _showStartupIntro = true;
+  late AnimationController _introController;
 
-    final oScale = isZoomPhase
-        ? 1.0 + (zoomT * zoomT) * 11.0
-        : 0.35 + 0.65 * easeEntry;
-    final bgOpacity = isZoomPhase ? (1.0 - zoomT).clamp(0.0, 1.0) : 1.0;
-    final textOpacity = p < 0.30
-        ? 0.0
-        : isZoomPhase
-        ? (1.0 - zoomT * 2.0).clamp(0.0, 1.0)
-        : ((p - 0.30) / 0.30).clamp(0.0, 1.0);
+  void _startOrixonIntro() {
+    if (!widget.enablePlayback) {
+      _showStartupIntro = false;
+      return;
+    }
+    _introController.forward().whenComplete(() {
+      if (mounted) setState(() => _showStartupIntro = false);
+    });
+  }
 
+  
+  Widget _buildOrixonStartupOverlay() {
     return Positioned.fill(
       child: IgnorePointer(
-        child: Opacity(
-          opacity: bgOpacity,
-          child: Container(
-            color: const Color(0xFF020409),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Transform.scale(
-                    scale: oScale,
-                    child: Transform.rotate(
-                      angle: (1.0 - easeEntry) * -1.4,
-                      child: Container(
-                        width: 128,
-                        height: 128,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF38BDF8).withValues(alpha: 0.38 * easeEntry),
-                              blurRadius: 42,
-                              spreadRadius: 6,
+        child: AnimatedBuilder(
+          animation: _introController,
+          builder: (context, child) {
+            final p = _introController.value.clamp(0.0, 1.0);
+            final isZoomPhase = p > 0.74;
+            final zoomT = isZoomPhase ? ((p - 0.74) / 0.26).clamp(0.0, 1.0) : 0.0;
+            final entryT = (p / 0.45).clamp(0.0, 1.0);
+            final easeEntry = 1.0 - math.pow(1.0 - entryT, 3).toDouble();
+
+            final oScale = isZoomPhase
+                ? 1.0 + (zoomT * zoomT) * 11.0
+                : 0.35 + 0.65 * easeEntry;
+            final bgOpacity = isZoomPhase ? (1.0 - zoomT).clamp(0.0, 1.0) : 1.0;
+            final textOpacity = p < 0.30
+                ? 0.0
+                : isZoomPhase
+                    ? (1.0 - zoomT * 2.0).clamp(0.0, 1.0)
+                    : ((p - 0.30) / 0.30).clamp(0.0, 1.0);
+
+            return Opacity(
+              opacity: bgOpacity,
+              child: Container(
+                color: const Color(0xFF020409),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Transform.scale(
+                        scale: oScale,
+                        child: Transform.rotate(
+                          angle: (1.0 - easeEntry) * -1.4,
+                          child: Container(
+                            width: 128,
+                            height: 128,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF20C6B7).withValues(alpha: 0.38 * easeEntry),
+                                  blurRadius: 42,
+                                  spreadRadius: 6,
+                                ),
+                              ],
                             ),
-                          ],
+                            child: CustomPaint(painter: _LogoPainter()),
+                          ),
                         ),
-                        child: CustomPaint(painter: _LogoPainter()),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Opacity(
-                    opacity: textOpacity,
-                    child: Text(
-                      'ORIXON',
-                      style: TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 4.0 + 6.0 * easeEntry,
-                        color: Colors.white,
-                        shadows: const [
-                          Shadow(color: Color(0xFF38BDF8), blurRadius: 22),
-                        ],
+                      const SizedBox(height: 28),
+                      Opacity(
+                        opacity: textOpacity,
+                        child: Text(
+                          'ORIXON',
+                          style: TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 4.0 + 6.0 * easeEntry,
+                            color: Colors.white,
+                            shadows: const [
+                              Shadow(color: Color(0xFF20C6B7), blurRadius: 22),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
-  String _ambientWallpaperTheme = 'Cyberpunk Cyan';
-  String _ambientCustomPhotoPath = '';
+
   String _homeWallpaperTheme = 'Orixon Default';
   String _homeCustomPhotoPath = '';
-  String _appLocale = 'System default';
 
-  String _tr(String en, String bn, String hi) {
-    if (_appLocale.contains('বাংলা')) return bn;
-    if (_appLocale.contains('हिन्दी')) return hi;
-    return en;
-  }
 
   Future<void> _loadAmbientAndLocaleSettings() async {
     try {
       final db = ref.read(appDatabaseProvider);
       final rows = await db.select(db.appSettings).get();
       for (final r in rows) {
-        if (r.key.endsWith('Ambient Wallpaper') || r.key.endsWith('Ambient Wallpaper Theme')) {
-          _ambientWallpaperTheme = r.value;
-        } else if (r.key.endsWith('Home Screen Wallpaper')) {
+        if (r.key.endsWith('Home Screen Wallpaper')) {
           _homeWallpaperTheme = r.value;
         } else if (r.key == 'home_custom_wallpaper_path') {
           _homeCustomPhotoPath = r.value;
-        } else if (r.key.endsWith('Ambient Wallpaper Theme')) {
-          _ambientWallpaperTheme = r.value;
-        } else if (r.key == 'ambient_custom_wallpaper_path') {
-          _ambientCustomPhotoPath = r.value;
-        } else if (r.key.endsWith('Set locale')) {
-          _appLocale = r.value;
         }
       }
       if (mounted) setState(() {});
@@ -257,117 +190,57 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   bool _showSearchModal = false;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  final SpeechToText _speech = SpeechToText();
-  String _searchQuery = '';
-  String _searchFilter = 'All';
   String? _webxInitialQuery;
-  bool _speechAvailable = false;
-  bool _isListening = false;
   int? _searchInitialChannelId;
-  OsViewState _viewState = OsViewState.loaded;
   String? _subScreen;
   String? _pipTitle;
   bool _pipPlaying = true;
 
   Color _ambientColor = const Color(0xFF00A8E8);
-  String _statusText = 'ORIXON OS 4.5 • Adaptive TV, Phone & Desktop Engine';
+  String _statusText = 'ORIXON • Adaptive TV & Phone Experience';
 
   late Timer _clockTimer;
   late Timer _networkTimer;
   Timer? _inactivityTimer;
+  Timer? _screensaverShiftTimer;
+  int _screensaverShiftStep = 0;
+  Offset _screensaverClockOffset = Offset.zero;
   static const MethodChannel _networkChannel = MethodChannel(
     'com.example.orixon/local_media',
   );
   DateTime _now = DateTime.now();
   late AnimationController _pulseCtrl;
 
-  static const _channels = [
-    (
-      'Star Sports',
-      '1 HD',
-      'LIVE • IND vs AUS • 1080p 60fps',
-      Color(0xFF00B4D8),
-      true,
-      0,
-    ),
-    (
-      'LIVE',
-      'TEN 1',
-      'LIVE • Champions League • Dolby Audio',
-      Color(0xFF2563EB),
-      true,
-      1,
-    ),
-    (
-      'ZEE',
-      'TV HD',
-      'NOW • Prime Time Cinema • HD',
-      Color(0xFFF97316),
-      true,
-      2,
-    ),
-    (
-      'STREAM',
-      'HD',
-      'UP NEXT • Grand Finale • 9:00 PM',
-      Color(0xFFEC4899),
-      false,
-      3,
-    ),
-    (
-      'LIVE',
-      'TV',
-      'LIVE • Premier Sports • 60fps',
-      Color(0xFF3B82F6),
-      true,
-      4,
-    ),
-  ];
-
-  static const _videos = [
-    (
-      'Eternal Horizon',
-      '4K HDR • 28m left',
-      '1:32:17',
-      0.72,
-      Color(0xFFD97736),
-      [Color(0xFF4A2511), Color(0xFFD97736), Color(0xFF1A141E)],
-      'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=700&q=80',
-    ),
-    (
-      'Crimson Dynasty',
-      'Dolby Vision • 1h 12m left',
-      '2:48:20',
-      0.48,
-      Color(0xFFDC2626),
-      [Color(0xFF3B1216), Color(0xFF9E2A2B), Color(0xFF141820)],
-      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=700&q=80',
-    ),
-    (
-      'Solaris Rising',
-      '4K UHD • 18m left',
-      '2:40:15',
-      0.88,
-      Color(0xFFF59E0B),
-      [Color(0xFF5A2A0C), Color(0xFFF58529), Color(0xFF120D0A)],
-      'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=700&q=80',
-    ),
-  ];
 
   @override
   void initState() {
     super.initState();
     _refreshNetworkStatus();
-    _startNetflixStyleIntro();
+    _loadWorkspaceSettings();
+    _introController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
+    _startOrixonIntro();
     _syncTvInterfaceSetting();
-    _syncTvInterfaceMode();
     _networkTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       _refreshNetworkStatus();
       _syncTvInterfaceSetting();
-      _syncTvInterfaceMode();
     });
     _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() => _now = DateTime.now());
+    });
+    // Move the ambient clock subtly every minute to reduce OLED static-pixel wear.
+    _screensaverShiftTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!mounted || !_screensaverActive) return;
+      setState(() {
+        _screensaverShiftStep = (_screensaverShiftStep + 1) % 8;
+        final angle = _screensaverShiftStep * math.pi / 4;
+        _screensaverClockOffset = Offset(
+          math.cos(angle) * 12,
+          math.sin(angle) * 9,
+        );
+      });
     });
     _pulseCtrl = AnimationController(
       vsync: this,
@@ -377,43 +250,16 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
 
   @override
   void dispose() {
-    _introTimer?.cancel();
-    _chimePlayer?.dispose();
+    _introController.dispose();
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
     _clockTimer.cancel();
     _networkTimer.cancel();
-    unawaited(_speech.cancel());
+    _screensaverShiftTimer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _pulseCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _syncTvInterfaceMode() async {
-    try {
-      final rows = await widget.database
-          .select(widget.database.appSettings)
-          .get();
-      final map = {for (final r in rows) r.key: r.value};
-      final raw =
-          map['Display & Interface::Android TV interface'] ??
-          map['Interface::Android TV interface'];
-      final forceTv = raw == null ? false : raw == 'true';
-      if (forceTv) {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      } else {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      }
-    } catch (_) {}
   }
 
   bool _forceTvInterface = false;
@@ -430,19 +276,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       final enabled = raw == null ? false : raw == 'true';
       if (mounted && _forceTvInterface != enabled) {
         setState(() => _forceTvInterface = enabled);
-      }
-      if (enabled) {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      } else {
-        await SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
       }
     } catch (_) {}
   }
@@ -474,13 +307,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     }
   }
 
-  void _startPlayback(String title) {
-    setState(() {
-      _pipTitle = title;
-      _pipPlaying = true;
-      _subScreen = null;
-    });
-  }
 
   void _handleBack() {
     if (_screensaverActive) {
@@ -488,12 +314,31 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     } else if (_showSearchModal) {
       setState(() => _showSearchModal = false);
     } else if (_subScreen != null) {
+      final leavingSettings = _subScreen == 'SETTINGS';
       setState(() {
         _subScreen = null;
         _searchInitialChannelId = null;
       });
+      if (leavingSettings) unawaited(_loadWorkspaceSettings());
     } else if (_navIndex != 0) {
       setState(() => _navIndex = 0);
+    } else if (_doubleBackToExit) {
+      final now = DateTime.now();
+      final last = _lastBackPressedAt;
+      if (last != null && now.difference(last) <= const Duration(seconds: 2)) {
+        SystemNavigator.pop();
+      } else {
+        _lastBackPressedAt = now;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Press Back again to exit'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+      }
     }
   }
 
@@ -521,8 +366,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     final min = d.minute.toString().padLeft(2, '0');
     return '$h:$min ${d.hour >= 12 ? 'PM' : 'AM'}';
   }
-
-  bool get _isHomeScreen => _navIndex == 0 && _subScreen == null;
 
   void _syncInactivityTimer() {
     final isPlayingTvOrPip = (_subScreen == 'LIVE TV') || (_pipTitle != null && _pipPlaying);
@@ -560,7 +403,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       setState(() => _screensaverActive = false);
     }
     _syncInactivityTimer();
-    _loadAmbientAndLocaleSettings();
   }
 
     @override
@@ -675,14 +517,16 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             database: widget.database,
             enablePlayback: widget.enablePlayback,
             initialChannelId: _searchInitialChannelId,
+            onBack: _handleBack,
           ),
-        'MEDIA HUB' => const LocalMediaScreen(),
-        'FILE HUB' => FileHubScreen(database: widget.database),
+        'MEDIA HUB' => LocalMediaScreen(onBack: _handleBack),
+        'FILE HUB' => FileHubScreen(database: widget.database, onBack: _handleBack),
         'WEBX' => WebxBrowserScreen(
             database: widget.database,
             initialQuery: _webxInitialQuery,
+            onBack: _handleBack,
           ),
-        'SETTINGS' => SettingsScreen(database: widget.database),
+        'SETTINGS' => SettingsScreen(database: widget.database, onBack: _handleBack),
         _ => _buildRoutedScreen(_subScreen!),
       };
       return PopScope(
@@ -707,7 +551,34 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                subChild,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.015, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: FocusTraversalGroup(
+                    policy: ReadingOrderTraversalPolicy(),
+                    child: Padding(
+                      padding: (_forceTvInterface ||
+                              MediaQuery.of(context).size.width >= 700)
+                          ? const EdgeInsets.all(24)
+                          : EdgeInsets.zero,
+                      child: KeyedSubtree(
+                        key: ValueKey<String?>(_subScreen),
+                        child: subChild,
+                      ),
+                    ),
+                  ),
+                ),
                 if (_screensaverActive) _buildAmbientScreensaver(),
               ],
             ),
@@ -720,7 +591,8 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         !_screensaverActive &&
         !_showSearchModal &&
         _subScreen == null &&
-        _navIndex == 0;
+        _navIndex == 0 &&
+        !_doubleBackToExit;
 
     return PopScope(
       canPop: canExit,
@@ -734,8 +606,12 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             // Responsive breakpoint: Widescreen (TV, Google TV, Windows, Mac, Landscape Phone) vs Portrait Phone
             final isWide = _forceTvInterface || box.maxWidth >= 700;
             final compactH = box.maxHeight < 500;
-            final hPad = (box.maxWidth * 0.026).clamp(14.0, 34.0);
-            final vPad = (box.maxHeight * 0.022).clamp(8.0, 18.0);
+            final hPad = isWide
+                ? (box.maxWidth * 0.035).clamp(24.0, 48.0)
+                : (box.maxWidth * 0.026).clamp(14.0, 34.0);
+            final vPad = isWide
+                ? (box.maxHeight * 0.025).clamp(16.0, 28.0)
+                : (box.maxHeight * 0.022).clamp(8.0, 18.0);
             final railW = (box.maxWidth * 0.17).clamp(155.0, 205.0);
 
             return Listener(
@@ -749,8 +625,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                   if (event is KeyDownEvent) _registerActivity();
                   return KeyEventResult.ignored;
                 },
-                child: Stack(
-                  children: [
+                child: FocusTraversalGroup(
+                  policy: ReadingOrderTraversalPolicy(),
+                  child: Stack(
+                    children: [
                     Positioned.fill(
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
@@ -776,7 +654,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                                   painter: _OsBackgroundPainter(
                                     switch (_homeWallpaperTheme) {
                                       'Aurora Purple' => const Color(0xFFA855F7),
-                                      'Sunset Gold' => const Color(0xFFF59E0B),
+                                      'Sunset Gold' => const Color(0xFFD6AE58),
                                       'Emerald Matrix' => const Color(0xFF10B981),
                                       'Cyberpunk Cyan' => OsTokens.cyan,
                                       _ => _ambientColor,
@@ -794,38 +672,40 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                         ),
                         child: Column(
                           children: [
-                            _buildTopBar(isWide, compactH),
-                            SizedBox(height: compactH ? 10 : 14),
+                            if (_subScreen == null) ...[
+                              _buildTopBar(isWide, compactH),
+                              SizedBox(height: compactH ? 10 : 14),
+                            ],
                             Expanded(
-                              child: isWide
-                                  ? Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        SizedBox(
-                                          width: railW,
-                                          child: _buildLeftDock(compactH),
+                              child: _subScreen != null
+                                  ? _buildRoutedScreen(_subScreen!)
+                                  : isWide
+                                      ? Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            SizedBox(
+                                              width: railW,
+                                              child: _buildLeftDock(compactH),
+                                            ),
+                                            SizedBox(width: hPad * 0.8),
+                                            Expanded(
+                                              child: _buildMainContent(
+                                                isWide: true,
+                                                compact: compactH,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : _buildMainContent(
+                                          isWide: false,
+                                          compact: false,
                                         ),
-                                        SizedBox(width: hPad * 0.8),
-                                        Expanded(
-                                          child: _subScreen != null
-                                              ? _buildRoutedScreen(_subScreen!)
-                                              : _buildMainContent(
-                                                  isWide: true,
-                                                  compact: compactH,
-                                                ),
-                                        ),
-                                      ],
-                                    )
-                                  : (_subScreen != null
-                                        ? _buildRoutedScreen(_subScreen!)
-                                        : _buildMainContent(
-                                            isWide: false,
-                                            compact: false,
-                                          )),
                             ),
-                            const SizedBox(height: 6),
-                            if (!isWide) _buildMobileBottomDock(),
+                            if (_subScreen == null && !isWide) ...[
+                              const SizedBox(height: 6),
+                              _buildMobileBottomDock(),
+                            ],
                           ],
                         ),
                       ),
@@ -840,9 +720,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                     // Full-screen Ambient Screensaver Mode
                     if (_screensaverActive) _buildAmbientScreensaver(),
 
-                    // Netflix-style 'O' Startup Intro Overlay
-                    if (_showStartupIntro) _buildNetflixStyleStartupOverlay(),
-                  ],
+                    // ORIXON 'O' Startup Intro Overlay
+                    if (_showStartupIntro) _buildOrixonStartupOverlay(),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -858,66 +739,37 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   Widget _buildTopBar(bool isWide, bool compact) {
     return Row(
       children: [
-        if (_subScreen != null) ...[
-          _OsFocus(
-            onTap: _handleBack,
-            builder: (_, f) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: f ? OsTokens.cyan : Colors.white12,
-                borderRadius: BorderRadius.circular(18),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            _handleBack();
+          },
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: isWide ? 32 : 26,
+                height: isWide ? 32 : 26,
+                child: CustomPaint(painter: _LogoPainter()),
               ),
-              child: Icon(
-                Icons.arrow_back_rounded,
-                size: 16,
-                color: f ? Colors.black : Colors.white,
+              const SizedBox(width: 10),
+              Text(
+                'ORIXON',
+                style: TextStyle(
+                  fontSize: isWide ? (compact ? 21 : 26) : 20,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 3.5,
+                  color: Colors.white,
+                  shadows: const [
+                    Shadow(color: Color(0xFF20C6B7), blurRadius: 16),
+                  ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
-        SizedBox(
-          width: isWide ? 32 : 26,
-          height: isWide ? 32 : 26,
-          child: CustomPaint(painter: _LogoPainter()),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          'ORIXON',
-          style: TextStyle(
-            fontSize: isWide ? (compact ? 21 : 26) : 20,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 3.5,
-            color: Colors.white,
-            shadows: const [
-              Shadow(color: Color(0xFF38BDF8), blurRadius: 16),
             ],
           ),
         ),
-        if (isWide) ...[
-          const SizedBox(width: 14),
-          Container(height: 22, width: 1.2, color: Colors.white24),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Your World. Your Entertainment.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: compact ? 11.5 : 13.5,
-                    fontStyle: FontStyle.italic,
-                    color: OsTokens.textSoft,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ] else
-          const Spacer(),
+        const Spacer(),
 
         // Unified System Tray Pill (Search, Favorites, Notifications, Wi-Fi, Clock, Quick Settings)
         Container(
@@ -926,7 +778,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             vertical: 5,
           ),
           decoration: BoxDecoration(
-            color: const Color(0xFF0B1426).withValues(alpha: 0.85),
+            color: const Color(0xFF101A2A).withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(30),
             border: Border.all(color: Colors.white12),
           ),
@@ -1064,7 +916,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         .when(
           data: (count) => '$count Channels',
           loading: () => 'Loading channels...',
-          error: (_, __) => 'Channels',
+          error: (_, _) => 'Channels',
         );
     final items = [
       ('TV', Icons.live_tv_rounded, OsTokens.cyan, 'TV • $channelLabel Ready'),
@@ -1078,46 +930,54 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         'FILE HUB',
         Icons.folder_copy_rounded,
         Color(0xFF34D399),
-        'FILE HUB • Explorer, ZIP, Quick Share & FTP',
+        'FILE HUB • Explorer, ZIP & Universal Share',
       ),
       (
         'WEBX',
         Icons.public_rounded,
-        Color(0xFFF59E0B),
-        'WEBX • Smart Browser & SuperX Video Downloader',
+        Color(0xFFD6AE58),
+        'WEBX • Smart Browser & Media Tools',
       ),
       (
         'Settings',
         Icons.settings,
-        Color(0xFF38BDF8),
+        Color(0xFF20C6B7),
         'ADVANCED SETTINGS • Picture, Audio & System',
       ),
     ];
+    final visibleItems = items.asMap().entries.where((entry) {
+      final label = entry.value.$1;
+      return switch (label) {
+        'TV' => _moduleIsEnabled('TV module'),
+        'MEDIA HUB' => _moduleIsEnabled('Media Hub module'),
+        'FILE HUB' => _moduleIsEnabled('File Hub module'),
+        'WEBX' => _moduleIsEnabled('WebX module'),
+        _ => true,
+      };
+    }).toList(growable: false);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ...List.generate(items.length, (i) {
-          final item = items[i];
-          final sel = _navIndex == i;
+        ...List.generate(visibleItems.length, (i) {
+          final entry = visibleItems[i];
+          final itemIndex = entry.key;
+          final item = entry.value;
+          final sel = _navIndex == itemIndex;
           return Padding(
             padding: EdgeInsets.only(bottom: compact ? 8 : 12),
             child: _OsFocus(
               autofocus: i == 0,
               onFocus: () => _setAmbient(item.$3, item.$4),
               onTap: () => setState(() {
-                _navIndex = i;
-                if (i == 0) {
-                  _subScreen = 'LIVE TV';
-                } else if (i == 1) {
-                  _subScreen = 'MEDIA HUB';
-                } else if (i == 2) {
-                  _subScreen = 'FILE HUB';
-                } else if (i == 3) {
-                  _subScreen = 'WEBX';
-                } else if (i == 4) {
-                  _subScreen = 'SETTINGS';
-                }
+                _navIndex = itemIndex;
+                _subScreen = switch (item.$1) {
+                  'TV' => 'LIVE TV',
+                  'MEDIA HUB' => 'MEDIA HUB',
+                  'FILE HUB' => 'FILE HUB',
+                  'WEBX' => 'WEBX',
+                  _ => 'SETTINGS',
+                };
               }),
               builder: (_, f) {
                 final active = sel || f;
@@ -1188,13 +1048,20 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   }
 
   Widget _buildMobileBottomDock() {
-    const items = [
-      ('TV', Icons.live_tv_rounded),
-      ('Media', Icons.movie_creation_outlined),
-      ('File Hub', Icons.folder_copy_rounded),
-      ('WebX', Icons.public_rounded),
-      ('Settings', Icons.tune_rounded),
+    const allItems = <(int, String, IconData)>[
+      (0, 'TV', Icons.live_tv_rounded),
+      (1, 'Media', Icons.movie_creation_outlined),
+      (2, 'File Hub', Icons.folder_copy_rounded),
+      (3, 'WebX', Icons.public_rounded),
+      (4, 'Settings', Icons.tune_rounded),
     ];
+    final items = allItems.where((item) => switch (item.$1) {
+      0 => _moduleIsEnabled('TV module'),
+      1 => _moduleIsEnabled('Media Hub module'),
+      2 => _moduleIsEnabled('File Hub module'),
+      3 => _moduleIsEnabled('WebX module'),
+      _ => true,
+    }).toList(growable: false);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
       decoration: BoxDecoration(
@@ -1205,27 +1072,30 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: List.generate(items.length, (i) {
-          final sel = _navIndex == i;
+          final item = items[i];
+          final selected = _navIndex == item.$1;
           return GestureDetector(
             onTap: () => setState(() {
-              _navIndex = i;
-              if (i == 0) _subScreen = 'LIVE TV';
-              if (i == 1) _subScreen = 'MEDIA HUB';
-              if (i == 2) _subScreen = 'FILE HUB';
-              if (i == 3) _subScreen = 'WEBX';
-              if (i == 4) _subScreen = 'SETTINGS';
+              _navIndex = item.$1;
+              _subScreen = switch (item.$1) {
+                0 => 'LIVE TV',
+                1 => 'MEDIA HUB',
+                2 => 'FILE HUB',
+                3 => 'WEBX',
+                _ => 'SETTINGS',
+              };
             }),
             child: Row(
               children: [
                 Icon(
-                  items[i].$2,
+                  item.$3,
                   size: 20,
-                  color: sel ? OsTokens.cyan : OsTokens.textSoft,
+                  color: selected ? OsTokens.cyan : OsTokens.textSoft,
                 ),
-                if (sel) ...[
+                if (selected) ...[
                   const SizedBox(width: 6),
                   Text(
-                    items[i].$1,
+                    item.$2,
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -1241,70 +1111,87 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildBottomOsHintBar() {
-    return Wrap(
-      spacing: 14,
-      runSpacing: 6,
-      children: [
-        _hintBadge('OK / Enter', 'Play & Open'),
-        _hintBadge('Long Press / ★', 'Toggle Favorite'),
-        _hintBadge('Back / Esc', 'Previous Screen'),
-      ],
-    );
-  }
-
-  Widget _hintBadge(String keyLabel, String action) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: Colors.white12,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: Text(
-            keyLabel,
-            style: const TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          action,
-          style: const TextStyle(fontSize: 10.5, color: OsTokens.textSoft),
-        ),
-      ],
-    );
-  }
-
   // ===========================================================================
   // MAIN CONTENT CANVAS (Adaptive for Widescreen TV/Desktop & Portrait Phone)
   // ===========================================================================
   Widget _buildMainContent({required bool isWide, required bool compact}) {
-    const loading = false;
+    final showChannels = _moduleIsEnabled('TV module');
+    final showVideos = _moduleIsEnabled('Media Hub module');
     if (!isWide) {
-      // Portrait Mobile Scrollable View
       return ListView(
         children: [
+          if (showChannels) ...[
+            _buildHeader(
+              'Recently Used Channels',
+              _showAllRecentChannels ? 'Show Less' : 'See All',
+              () => setState(() {
+                _showAllRecentChannels = !_showAllRecentChannels;
+              }),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: _showAllRecentChannels ? 256 : 80,
+              child: _buildChannelsRow(),
+            ),
+          ],
+          if (showChannels && showVideos) const SizedBox(height: 16),
+          if (showVideos) ...[
+            _buildHeader(
+              'Recently Watched Videos',
+              'See All',
+              () => setState(() {
+                _navIndex = 1;
+                _subScreen = 'MEDIA HUB';
+              }),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(height: 130, child: _buildVideosRow()),
+          ],
+          if (!showChannels && !showVideos)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'All entertainment modules are turned off. Enable a module in Settings.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: OsTokens.textSoft),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
+    if (!showChannels && !showVideos) {
+      return const Center(
+        child: Text(
+          'All entertainment modules are turned off. Enable a module in Settings.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: OsTokens.textSoft),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Spacer(flex: 8),
+        if (showChannels) ...[
           _buildHeader(
             'Recently Used Channels',
             _showAllRecentChannels ? 'Show Less' : 'See All',
-
             () => setState(() {
               _showAllRecentChannels = !_showAllRecentChannels;
             }),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: _showAllRecentChannels ? 256 : 80,
-            child: loading ? _buildSkeleton(3, 10) : _buildChannelsRow(),
+          SizedBox(height: compact ? 5 : 7),
+          Expanded(
+            flex: showVideos ? (_showAllRecentChannels ? 40 : 23) : 60,
+            child: _buildChannelsRow(),
           ),
-          const SizedBox(height: 16),
+        ],
+        if (showChannels && showVideos)
+          SizedBox(height: compact ? 8 : 12),
+        if (showVideos) ...[
           _buildHeader(
             'Recently Watched Videos',
             'See All',
@@ -1313,225 +1200,13 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
               _subScreen = 'MEDIA HUB';
             }),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 130,
-            child: loading ? _buildSkeleton(2, 12) : _buildVideosRow(),
+          SizedBox(height: compact ? 5 : 7),
+          Expanded(
+            flex: showChannels ? (_showAllRecentChannels ? 21 : 30) : 60,
+            child: _buildVideosRow(),
           ),
         ],
-      );
-    }
-
-    // Widescreen TV / Google TV / Windows / Mac Flex Layout
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Spacer(flex: 8),
-        _buildHeader(
-          'Recently Used Channels',
-          _showAllRecentChannels ? 'Show Less' : 'See All',
-          () => setState(() {
-            _showAllRecentChannels = !_showAllRecentChannels;
-          }),
-        ),
-        SizedBox(height: compact ? 5 : 7),
-        Expanded(
-          flex: _showAllRecentChannels ? 40 : 23,
-          child: loading ? _buildSkeleton(5, 10) : _buildChannelsRow(),
-        ),
-        SizedBox(height: compact ? 8 : 12),
-        _buildHeader(
-          'Recently Watched Videos',
-          'See All',
-          () => setState(() {
-            _navIndex = 1;
-            _subScreen = 'MEDIA HUB';
-          }),
-        ),
-        SizedBox(height: compact ? 5 : 7),
-        Expanded(
-          flex: _showAllRecentChannels ? 21 : 30,
-          child: loading ? _buildSkeleton(3, 12) : _buildVideosRow(),
-        ),
       ],
-    );
-  }
-
-  Widget _buildHeroBannerRow(bool loading) {
-    if (loading) return _buildSkeleton(2, 16);
-
-    final channelBadge = ref
-        .watch(totalChannelCountProvider)
-        .when(
-          data: (count) => '$count CHANNELS',
-          loading: () => '... CHANNELS',
-          error: (_, _) => 'CHANNELS',
-        );
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _buildHeroCard(
-            title: 'TV',
-            sub: 'Television Experience',
-            badge: channelBadge,
-            accent: OsTokens.cyan,
-            colors: const [
-              Color(0xFF0A2338),
-              Color(0xFF0E3B5C),
-              Color(0xFF061626),
-            ],
-            icon: CustomPaint(painter: _TvIconPainter(OsTokens.cyan)),
-            art: CustomPaint(painter: _StadiumPainter()),
-            onFocus: () => _setAmbient(
-              OsTokens.cyan,
-              'TV • Sports, News & Entertainment in Full HD',
-            ),
-            onTap: () => setState(() {
-              _navIndex = 0;
-              _subScreen = 'LIVE TV';
-            }),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _buildHeroCard(
-            title: 'MEDIA HUB',
-            sub: 'Your Personal Library',
-            badge: '4K HDR PLAYER',
-            accent: OsTokens.purple,
-            colors: const [
-              Color(0xFF22133A),
-              Color(0xFF3E1D68),
-              Color(0xFF160B28),
-            ],
-            icon: CustomPaint(painter: _FolderIconPainter(OsTokens.purple)),
-            art: CustomPaint(painter: _ReelPainter()),
-            onFocus: () => _setAmbient(
-              OsTokens.purple,
-              'MEDIA HUB • Play 4K Movies from Storage',
-            ),
-            onTap: () => setState(() {
-              _navIndex = 1;
-              _subScreen = 'MEDIA HUB';
-            }),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHeroCard({
-    required String title,
-    required String sub,
-    required String badge,
-    required Color accent,
-    required List<Color> colors,
-    required Widget icon,
-    required Widget art,
-    required VoidCallback onFocus,
-    required VoidCallback onTap,
-  }) {
-    return _OsFocus(
-      scale: 1.02,
-      onFocus: onFocus,
-      onTap: onTap,
-      builder: (_, f) => AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          gradient: LinearGradient(
-            colors: colors,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          border: Border.all(
-            color: f ? Colors.white : accent.withValues(alpha: 0.65),
-            width: f ? 2.2 : 1.4,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: accent.withValues(alpha: f ? 0.42 : 0.16),
-              blurRadius: f ? 18 : 10,
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: Stack(
-            children: [
-              Positioned.fill(child: RepaintBoundary(child: art)),
-              Positioned(
-                top: 8,
-                right: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black45,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: accent.withValues(alpha: 0.5)),
-                  ),
-                  child: Text(
-                    badge,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: Row(
-                    children: [
-                      SizedBox(width: 50, height: 44, child: icon),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                sub,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: OsTokens.textSoft,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1713,7 +1388,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     }
 
     return _OsFocus(
-      scale: 1.045,
+      scale: 1.035,
       onFocus: () => _setAmbient(OsTokens.cyan, title),
       onTap: () => setState(() {
         _navIndex = 0;
@@ -1779,150 +1454,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildChannelLogo(String name, String sub, int type) {
-    if (type == 0) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.star_border_purple500_rounded,
-            color: Colors.white,
-            size: 24,
-          ),
-          Text(
-            name,
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          Text(
-            sub,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              color: OsTokens.textSoft,
-            ),
-          ),
-        ],
-      );
-    }
-    if (type == 1 || type == 4) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1.5),
-            color: Colors.black,
-            child: Text(
-              name,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.6,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1.5),
-            color: Colors.white,
-            child: Text(
-              sub,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                fontStyle: FontStyle.italic,
-                color: Color(0xFF0A2885),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    if (type == 2) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [Color(0xFFFF9800), Color(0xFFE65100)],
-              ),
-            ),
-            child: const Text(
-              'ZEE',
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          const Text(
-            'TV ',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFFFF6D00),
-            ),
-          ),
-          const Text(
-            'HD',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: Colors.white38,
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(
-          Icons.filter_vintage_rounded,
-          color: Color(0xFFE91E63),
-          size: 18,
-        ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'colors ',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFFAD1457),
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: const Text(
-                'HD',
-                style: TextStyle(
-                  fontSize: 8,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 
   Widget _buildVideosRow() {
     return ref
@@ -1994,7 +1525,11 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) =>
-                                LocalMediaPlayerScreen(video: video),
+                                LocalMediaPlayerScreen(
+                                  video: video,
+                                  playlist: items,
+                                  initialIndex: items.indexOf(video),
+                                ),
                           ),
                         );
                       },
@@ -2238,233 +1773,13 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   }
 
   // DATABASE-BACKED VOICE & TEXT SEARCH
-  String _normalizeSearchText(String value) {
-    return value
-        .toLowerCase()
-        .replaceAll(
-          RegExp(r'\b(open|play|watch|show)\b', caseSensitive: false),
-          '',
-        )
-        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ');
-  }
-
-  Future<void> _startVoiceSearch() async {
-    if (_isListening) {
-      await _speech.stop();
-      if (mounted) setState(() => _isListening = false);
-      return;
-    }
-
-    try {
-      final available = await _speech.initialize(
-        onStatus: (status) {
-          if (!mounted) return;
-          setState(() => _isListening = status == 'listening');
-        },
-        onError: (_) {
-          if (mounted) setState(() => _isListening = false);
-        },
-        options: [SpeechToText.androidNoBluetooth],
-      );
-
-      if (!mounted) return;
-      setState(() => _speechAvailable = available);
-
-      if (!available) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Voice search unavailable. You can still type to search.',
-            ),
-          ),
-        );
-        return;
-      }
-
-      await _speech.listen(
-        onResult: (result) {
-          if (!mounted) return;
-          final words = result.recognizedWords;
-          _searchController.value = TextEditingValue(
-            text: words,
-            selection: TextSelection.collapsed(offset: words.length),
-          );
-          setState(() => _searchQuery = words);
-          if (result.finalResult && words.trim().isNotEmpty) {
-            _playExactVoiceMatch(words);
-          }
-        },
-        listenOptions: SpeechListenOptions(
-          partialResults: true,
-          listenMode: ListenMode.confirmation,
-          cancelOnError: true,
-          listenFor: const Duration(seconds: 15),
-          pauseFor: const Duration(seconds: 3),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _isListening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Voice search failed. Please type your search.'),
-        ),
-      );
-    }
-  }
-
-  Future<void> _playExactVoiceMatch(String query) async {
-    try {
-      final normalized = _normalizeSearchText(query);
-      if (normalized.isEmpty) return;
-
-      final channels = await ref.read(channelsProvider.future);
-      final media = await ref.read(localMediaFilesProvider.future);
-
-      final channelMatches = channels.where((channel) {
-        return _normalizeSearchText(channel.name) == normalized ||
-            channel.channelNumber.toString() == normalized;
-      }).toList();
-
-      final mediaMatches = media.where((video) {
-        final name = video.fileName.replaceFirst(RegExp(r'\.[^.]+$'), '');
-        return _normalizeSearchText(video.fileName) == normalized ||
-            _normalizeSearchText(name) == normalized;
-      }).toList();
-
-      if (channelMatches.length + mediaMatches.length != 1) return;
-
-      if (channelMatches.length == 1) {
-        _openSearchChannel(channelMatches.single);
-      } else {
-        await _openSearchMedia(mediaMatches.single);
-      }
-    } catch (_) {
-      // Keep the recognized text visible; the user can select a result.
-    }
-  }
-
-  void _openSearchChannel(Channel channel) {
-    if (!mounted) return;
-    if (_isListening) unawaited(_speech.stop());
-    setState(() {
-      _showSearchModal = false;
-      _isListening = false;
-      _searchInitialChannelId = channel.id;
-      _subScreen = 'LIVE TV';
-    });
-  }
-
-  Future<void> _openSearchMedia(MediaFile video) async {
-    if (!mounted) return;
-    if (!await File(video.filePath).exists()) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This video file is no longer available.'),
-        ),
-      );
-      return;
-    }
-    if (_isListening) await _speech.stop();
-    if (!mounted) return;
-    setState(() {
-      _showSearchModal = false;
-      _isListening = false;
-    });
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => LocalMediaPlayerScreen(video: video),
-      ),
-    );
-  }
-
-  List<FileSystemEntity> _searchFileHubFiles(String q) {
-    if (q.isEmpty) return const [];
-    final out = <FileSystemEntity>[];
-    final root = Directory('/storage/emulated/0').existsSync()
-        ? '/storage/emulated/0'
-        : Directory.current.path;
-    for (final sub in ['Download', 'Movies', 'Music', 'Documents', 'DCIM']) {
-      final d = Directory('$root/$sub');
-      if (!d.existsSync()) continue;
-      try {
-        for (final ent in d.listSync(recursive: true, followLinks: false)) {
-          final name = ent.path.split('/').last;
-          if (!name.startsWith('.') && _normalizeSearchText(name).contains(q)) {
-            out.add(ent);
-            if (out.length >= 25) return out;
-          }
-        }
-      } catch (_) {}
-    }
-    return out;
-  }
 
 
-  Widget _buildReactiveGlobalThemeLayer(Color fallbackColor) {
-    final db = ref.watch(appDatabaseProvider);
-    return StreamBuilder<List<AppSetting>>(
-      stream: db.select(db.appSettings).watch(),
-      builder: (context, snap) {
-        String themeVal = 'Orixon Default';
-        final rows = snap.data;
-        if (rows != null) {
-          for (final r in rows) {
-            if (r.key == 'Display & Interface::App Theme') {
-              themeVal = r.value;
-              break;
-            } else if (r.key == 'Display & Interface::Home Screen Wallpaper' &&
-                themeVal == 'Orixon Default') {
-              themeVal = r.value;
-            }
-          }
-        }
-        if (themeVal.startsWith('Custom Photo::')) {
-          final photoPath = themeVal.substring('Custom Photo::'.length).trim();
-          final file = File(photoPath);
-          if (file.existsSync()) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.file(file, width: double.infinity, height: double.infinity, fit: BoxFit.fill, gaplessPlayback: true),
-                Container(color: const Color(0xFF03060E).withValues(alpha: 0.48)),
-              ],
-            );
-          }
-        }
-        if (themeVal == 'Minimal OLED Pitch') {
-          return Container(color: Colors.black);
-        }
-        List<Color> gradColors;
-        if (themeVal == 'Cosmic Nebula') {
-          gradColors = const [Color(0xFF28104E), Color(0xFF12072B), Color(0xFF05030A)];
-        } else if (themeVal == 'Cyberpunk Grid') {
-          gradColors = const [Color(0xFF073649), Color(0xFF240B36), Color(0xFF040711)];
-        } else if (themeVal == 'Aurora Borealis') {
-          gradColors = const [Color(0xFF063B33), Color(0xFF082233), Color(0xFF030810)];
-        } else if (themeVal == 'Deep Ocean') {
-          gradColors = const [Color(0xFF062C54), Color(0xFF041830), Color(0xFF020710)];
-        } else {
-          // Orixon Default
-          return RepaintBoundary(
-            child: CustomPaint(painter: _OsBackgroundPainter(fallbackColor)),
-          );
-        }
-        return Container(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: const Alignment(0.25, -0.45),
-              radius: 1.35,
-              colors: gradColors,
-            ),
-          ),
-        );
-      },
-    );
-  }
+
+
+
+
+
 
   Widget _buildSearchModal() {
     final db = ref.watch(appDatabaseProvider);
@@ -2482,12 +1797,16 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                   color: const Color(0xFF081120),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: const Color(0xFF38BDF8).withValues(alpha: 0.55),
+                    color: const Color(0xFF20C6B7).withValues(alpha: 0.55),
                     width: 1.4,
                   ),
                 ),
                 child: _RealTimeUniversalSearchBody(
                   database: db,
+                  tvEnabled: _moduleIsEnabled('TV module'),
+                  mediaEnabled: _moduleIsEnabled('Media Hub module'),
+                  filesEnabled: _moduleIsEnabled('File Hub module'),
+                  webxEnabled: _moduleIsEnabled('WebX module'),
                   onClose: () => setState(() => _showSearchModal = false),
                   onPlayChannel: (ch, allCh) {
                     setState(() => _showSearchModal = false);
@@ -2694,25 +2013,31 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                           child: CustomPaint(painter: _LogoPainter()),
                         ),
                         const SizedBox(height: 16),
-                        Text(
-                          _fmtTime(_now),
-                          style: const TextStyle(
-                            fontSize: 64,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 2,
-                            color: Colors.white,
-                            decoration: TextDecoration.none,
+                        Transform.translate(
+                          offset: _screensaverClockOffset,
+                          child: Text(
+                            _fmtTime(_now),
+                            style: const TextStyle(
+                              fontSize: 64,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2,
+                              color: Colors.white,
+                              decoration: TextDecoration.none,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          _fmtDate(_now),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF38BDF8),
-                            letterSpacing: 1.4,
-                            decoration: TextDecoration.none,
+                        Transform.translate(
+                          offset: _screensaverClockOffset,
+                          child: Text(
+                            _fmtDate(_now),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF20C6B7),
+                              letterSpacing: 1.4,
+                              decoration: TextDecoration.none,
+                            ),
                           ),
                         ),
                       ],
@@ -2727,85 +2052,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     );
   }
 
-  Widget _buildSkeleton(int count, double radius) {
-    return AnimatedBuilder(
-      animation: _pulseCtrl,
-      builder: (_, __) => Row(
-        children: List.generate(
-          count,
-          (i) => Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(right: i == count - 1 ? 0 : 12),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(
-                    alpha: 0.06 + _pulseCtrl.value * 0.1,
-                  ),
-                  borderRadius: BorderRadius.circular(radius),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
-  Widget _buildStateMessage(
-    IconData icon,
-    String title,
-    String sub,
-    VoidCallback onRetry,
-  ) {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          color: OsTokens.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 42, color: OsTokens.cyan),
-            const SizedBox(height: 10),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              sub,
-              style: const TextStyle(fontSize: 12.5, color: OsTokens.textSoft),
-            ),
-            const SizedBox(height: 14),
-            _OsFocus(
-              autofocus: true,
-              onTap: onRetry,
-              builder: (_, f) => Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: f ? OsTokens.cyan : Colors.white12,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Restore',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: f ? Colors.black : Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _buildRoutedScreen(String title) {
     switch (title) {
@@ -2887,7 +2134,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
 class _OsFocus extends StatefulWidget {
   final Widget Function(BuildContext, bool) builder;
   final VoidCallback onTap;
-  final VoidCallback? onLongPress;
   final VoidCallback? onFocus;
   final double scale;
   final bool autofocus;
@@ -2895,9 +2141,8 @@ class _OsFocus extends StatefulWidget {
   const _OsFocus({
     required this.builder,
     required this.onTap,
-    this.onLongPress,
     this.onFocus,
-    this.scale = 1.03,
+    this.scale = 1.035,
     this.autofocus = false,
   });
 
@@ -2908,6 +2153,11 @@ class _OsFocus extends StatefulWidget {
 class _OsFocusState extends State<_OsFocus> {
   bool _f = false;
   bool _h = false;
+
+  void _activate() {
+    HapticFeedback.selectionClick();
+    widget.onTap();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2924,15 +2174,14 @@ class _OsFocusState extends State<_OsFocus> {
       },
       actions: {
         ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) => widget.onTap(),
+          onInvoke: (_) => _activate(),
         ),
       },
       child: GestureDetector(
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
+        onTap: _activate,
         child: AnimatedScale(
           scale: active ? widget.scale : 1.0,
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 220),
           child: widget.builder(context, active),
         ),
       ),
@@ -2961,7 +2210,7 @@ class _LogoPainter extends CustomPainter {
       c,
       r,
       Paint()
-        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.25)
+        ..color = const Color(0xFF20C6B7).withValues(alpha: 0.25)
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke * 1.35
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
@@ -2975,11 +2224,11 @@ class _LogoPainter extends CustomPainter {
       ..shader = const SweepGradient(
         colors: [
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
           Color(0xFF0284C7),
           Color(0xFF0369A1),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0284C7),
         ],
       ).createShader(rect);
@@ -2999,135 +2248,9 @@ class _LogoPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _TvIconPainter extends CustomPainter {
-  final Color color;
-  const _TvIconPainter(this.color);
 
-  @override
-  void paint(Canvas canvas, Size s) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.34, s.height * 0.06)
-        ..lineTo(s.width * 0.5, s.height * 0.24)
-        ..lineTo(s.width * 0.66, s.height * 0.06),
-      stroke,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          s.width * 0.06,
-          s.height * 0.24,
-          s.width * 0.88,
-          s.height * 0.68,
-        ),
-        const Radius.circular(10),
-      ),
-      stroke,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.43, s.height * 0.44)
-        ..lineTo(s.width * 0.62, s.height * 0.58)
-        ..lineTo(s.width * 0.43, s.height * 0.72)
-        ..close(),
-      Paint()..color = color,
-    );
-  }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
-class _FolderIconPainter extends CustomPainter {
-  final Color color;
-  const _FolderIconPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.08, s.height * 0.28)
-        ..lineTo(s.width * 0.38, s.height * 0.28)
-        ..lineTo(s.width * 0.46, s.height * 0.38)
-        ..lineTo(s.width * 0.92, s.height * 0.38)
-        ..lineTo(s.width * 0.92, s.height * 0.86)
-        ..lineTo(s.width * 0.08, s.height * 0.86)
-        ..close(),
-      stroke,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(s.width * 0.43, s.height * 0.5)
-        ..lineTo(s.width * 0.62, s.height * 0.63)
-        ..lineTo(s.width * 0.43, s.height * 0.76)
-        ..close(),
-      Paint()..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _StadiumPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size s) {
-    final arc = Paint()
-      ..color = Colors.white.withValues(alpha: 0.14)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    for (int i = 0; i < 4; i++) {
-      canvas.drawArc(
-        Rect.fromCenter(
-          center: Offset(s.width * 0.92, s.height * 0.55),
-          width: s.width * (0.45 + i * 0.12),
-          height: s.height * (0.7 + i * 0.22),
-        ),
-        math.pi * 0.55,
-        math.pi * 0.75,
-        false,
-        arc,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _ReelPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size s) {
-    final c = Offset(s.width * 0.84, s.height * 0.46);
-    final r = s.height * 0.35;
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()..color = Colors.white.withValues(alpha: 0.18),
-    );
-    for (int i = 0; i < 6; i++) {
-      final a = i * math.pi / 3;
-      canvas.drawCircle(
-        Offset(c.dx + math.cos(a) * r * 0.55, c.dy + math.sin(a) * r * 0.55),
-        r * 0.2,
-        Paint()..color = const Color(0xFF231338),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
 
 
@@ -3242,6 +2365,10 @@ class _DirectSearchTvPlayerPageState extends State<_DirectSearchTvPlayerPage> {
 class _RealTimeUniversalSearchBody extends StatefulWidget {
   const _RealTimeUniversalSearchBody({
     required this.database,
+    required this.tvEnabled,
+    required this.mediaEnabled,
+    required this.filesEnabled,
+    required this.webxEnabled,
     required this.onClose,
     required this.onPlayChannel,
     required this.onPlayVideo,
@@ -3251,6 +2378,10 @@ class _RealTimeUniversalSearchBody extends StatefulWidget {
   });
 
   final AppDatabase database;
+  final bool tvEnabled;
+  final bool mediaEnabled;
+  final bool filesEnabled;
+  final bool webxEnabled;
   final VoidCallback onClose;
   final void Function(Channel, List<Channel>) onPlayChannel;
   final void Function(MediaFile, List<MediaFile>) onPlayVideo;
@@ -3265,7 +2396,7 @@ class _RealTimeUniversalSearchBody extends StatefulWidget {
 
 class _RealTimeUniversalSearchBodyState
     extends State<_RealTimeUniversalSearchBody> {
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   final TextEditingController _ctrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
 
@@ -3395,11 +2526,12 @@ class _RealTimeUniversalSearchBodyState
         .trim();
     if (clean.isEmpty) return;
 
+    // Disabled modules are excluded from direct search actions.
     // 1. Exact channel number match (e.g. "1" or "channel 1")
     final numVal = int.tryParse(clean);
     if (numVal != null) {
       for (final c in _channels) {
-        if (c.channelNumber == numVal) {
+        if (widget.tvEnabled && c.channelNumber == numVal) {
           widget.onPlayChannel(c, _channels);
           return;
         }
@@ -3407,22 +2539,28 @@ class _RealTimeUniversalSearchBodyState
     }
 
     // 2. Exact channel name match
-    for (final c in _channels) {
-      if (c.name.toLowerCase().trim() == clean) {
-        widget.onPlayChannel(c, _channels);
-        return;
+    if (widget.tvEnabled) {
+      for (final c in _channels) {
+        if (c.name.toLowerCase().trim() == clean) {
+          widget.onPlayChannel(c, _channels);
+          return;
+        }
       }
     }
 
     // 3. Single unambiguous channel match
-    final chMatches = _channels.where((c) => c.name.toLowerCase().contains(clean)).toList();
+    final chMatches = widget.tvEnabled
+        ? _channels.where((c) => c.name.toLowerCase().contains(clean)).toList()
+        : <Channel>[];
     if (chMatches.length == 1) {
       widget.onPlayChannel(chMatches.first, _channels);
       return;
     }
 
     // 4. Exact or single video match
-    final vidMatches = _videos.where((v) => v.fileName.toLowerCase().contains(clean)).toList();
+    final vidMatches = widget.mediaEnabled
+        ? _videos.where((v) => v.fileName.toLowerCase().contains(clean)).toList()
+        : <MediaFile>[];
     if (vidMatches.length == 1) {
       widget.onPlayVideo(vidMatches.first, _videos);
       return;
@@ -3444,7 +2582,7 @@ class _RealTimeUniversalSearchBodyState
 
     // ONLY compute suggestions when the user has typed or spoken something (hasQuery == true)!
     final List<Channel> matchedChannels;
-    if (hasQuery && (_filter == 'All' || _filter == 'TV')) {
+    if (widget.tvEnabled && hasQuery && (_filter == 'All' || _filter == 'TV')) {
       final list = _channels
           .where((c) =>
               c.channelNumber.toString() == q ||
@@ -3465,7 +2603,7 @@ class _RealTimeUniversalSearchBodyState
       matchedChannels = const <Channel>[];
     }
 
-    final matchedVideos = (hasQuery && (_filter == 'All' || _filter == 'Media Hub'))
+    final matchedVideos = (widget.mediaEnabled && hasQuery && (_filter == 'All' || _filter == 'Media Hub'))
         ? _videos
             .where((v) =>
                 v.fileName.toLowerCase().contains(q) ||
@@ -3474,7 +2612,7 @@ class _RealTimeUniversalSearchBodyState
             .toList()
         : const <MediaFile>[];
 
-    final matchedFiles = (hasQuery && (_filter == 'All' || _filter == 'File Hub'))
+    final matchedFiles = (widget.filesEnabled && hasQuery && (_filter == 'All' || _filter == 'File Hub'))
         ? _files
             .where((f) {
               final name = f.path.split('/').last.toLowerCase();
@@ -3518,7 +2656,7 @@ class _RealTimeUniversalSearchBodyState
                         (matchedChannels.first.channelNumber.toString() == q ||
                             matchedChannels.first.name.toLowerCase() == q)) {
                       widget.onPlayChannel(matchedChannels.first, _channels);
-                    } else if (_filter == 'WebX' && v.trim().isNotEmpty) {
+                    } else if (widget.webxEnabled && _filter == 'WebX' && v.trim().isNotEmpty) {
                       widget.onOpenWebx(v);
                     } else {
                       _tryAutoExecuteExactMatch(v);
@@ -3579,7 +2717,14 @@ class _RealTimeUniversalSearchBodyState
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
-              for (final fName in const ['All', 'TV', 'Media Hub', 'File Hub', 'WebX', 'Settings'])
+              for (final fName in [
+                'All',
+                if (widget.tvEnabled) 'TV',
+                if (widget.mediaEnabled) 'Media Hub',
+                if (widget.filesEnabled) 'File Hub',
+                if (widget.webxEnabled) 'WebX',
+                'Settings',
+              ])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
@@ -3708,7 +2853,7 @@ class _RealTimeUniversalSearchBodyState
                           ListTile(
                             dense: true,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            leading: Icon(s.$3, color: const Color(0xFFF59E0B), size: 20),
+                            leading: Icon(s.$3, color: const Color(0xFFD6AE58), size: 20),
                             title: Text(
                               s.$1,
                               style: const TextStyle(
@@ -3729,8 +2874,8 @@ class _RealTimeUniversalSearchBodyState
                           ListTile(
                             dense: true,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            tileColor: const Color(0xFF38BDF8).withValues(alpha: 0.12),
-                            leading: const Icon(Icons.language_rounded, color: Color(0xFF38BDF8), size: 20),
+                            tileColor: const Color(0xFF20C6B7).withValues(alpha: 0.12),
+                            leading: const Icon(Icons.language_rounded, color: Color(0xFF20C6B7), size: 20),
                             title: Text(
                               _query.contains('.')
                                   ? 'Open Website "${_query.trim()}"'
@@ -3745,7 +2890,7 @@ class _RealTimeUniversalSearchBodyState
                               'Tap to open website directly in WebX Browser',
                               style: TextStyle(color: Colors.white54, fontSize: 11),
                             ),
-                            trailing: const Icon(Icons.open_in_new_rounded, color: Color(0xFF38BDF8), size: 18),
+                            trailing: const Icon(Icons.open_in_new_rounded, color: Color(0xFF20C6B7), size: 18),
                             onTap: () {
                               final raw = _query.trim();
                               final site = raw.contains('.')
@@ -3761,7 +2906,7 @@ class _RealTimeUniversalSearchBodyState
                             tileColor: const Color(0xFFDE5833).withValues(alpha: 0.12),
                             leading: const Icon(Icons.shield_rounded, color: Color(0xFFDE5833), size: 20),
                             title: Text(
-                              'Search DuckDuckGo for "$_query"',
+                              'Search the web for "$_query"',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 13,

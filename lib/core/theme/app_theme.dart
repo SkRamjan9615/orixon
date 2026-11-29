@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const background = Color(0xFF03060E);
-  static const surface = Color(0xFF0C1526);
-  static const surfaceLight = Color(0xFF17243A);
-  static const accent = Color(0xFF26E7FF);
+  static const background = Color(0xFF080D18);
+  static const surface = Color(0xFF101A2A);
+  static const surfaceLight = Color(0xFF1A293B);
+  static const accent = Color(0xFF20C6B7);
   static const muted = Color(0xFFCBD5E1);
 
   static ThemeData get dark {
@@ -18,7 +18,7 @@ class AppTheme {
       highlightColor: accent.withValues(alpha: 0.16),
       colorScheme: const ColorScheme.dark(
         primary: accent,
-        secondary: Color(0xFF55A7FF),
+        secondary: Color(0xFFD6AE58),
         surface: surface,
       ),
       fontFamily: 'Roboto',
@@ -32,16 +32,16 @@ class AppTheme {
         color: surface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.07)),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: surface,
         elevation: 16,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: accent.withValues(alpha: 0.45), width: 1.4),
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: accent.withValues(alpha: 0.35), width: 1.2),
         ),
         titleTextStyle: const TextStyle(
           fontSize: 18,
@@ -80,7 +80,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: accent,
-          foregroundColor: const Color(0xFF03060E),
+          foregroundColor: const Color(0xFF070B14),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w800,
             letterSpacing: 0.4,

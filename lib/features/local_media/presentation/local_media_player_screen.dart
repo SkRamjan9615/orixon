@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:async';
 import 'dart:io';
 
@@ -9,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
+import 'package:file_picker/file_picker.dart';
+
 
 import '../../../core/database/app_database.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 import '../../../core/providers/app_providers.dart';
 
 class LocalMediaPlayerScreen extends ConsumerStatefulWidget {
@@ -33,16 +35,19 @@ class LocalMediaPlayerScreen extends ConsumerStatefulWidget {
 class _LocalMediaPlayerScreenState
     extends ConsumerState<LocalMediaPlayerScreen> with WidgetsBindingObserver {
   String _pipModeSetting = 'Picture-in-Picture';
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
+  static const MethodChannel _mediaChannel =
+      MethodChannel('com.example.orixon/player_controls');
 
   late final Player _player;
   late final VideoController _videoController;
-  final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
   late MediaFile _currentVideo;
   int _currentIndex = 0;
   bool _isSwitching = false;
+  double _subtitleDelaySeconds = 0.0;
+  double _audioDelaySeconds = 0.0;
 
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
@@ -63,6 +68,7 @@ class _LocalMediaPlayerScreenState
 
   int _lastSavedPositionMs = -1;
   bool _hasSuccessfulLoad = false;
+  DateTime? _lastNativeMediaSessionUpdateAt;
 
   bool _showControls = true;
   bool _isDraggingSlider = false;
@@ -73,11 +79,6 @@ class _LocalMediaPlayerScreenState
   int _panStartPosMs = 0;
   double _holdStartX = 0.0;
   int _holdStartPosMs = 0;
-  int _seekOriginPosMs = 0;
-  Uint8List? _seekPreviewBytes;
-  int _lastThumbReqEpochMs = 0;
-  int _lastLiveScrubEpochMs = 0;
-  bool _thumbBusy = false;
   Tracks _tracks = const Tracks();
   double _playbackSpeed = 1.0;
   double _savedSpeedBeforeHold = 1.0;
@@ -97,26 +98,27 @@ class _LocalMediaPlayerScreenState
   String? _activeSideIndicator;
   double _sideIndicatorValue = 100.0;
 
-  // HDR mode: 0 = Off, 1 = HDR10 Vivid, 2 = Cinema Warm HDR
-  int _hdrMode = 0;
-  static const List<String> _hdrLabels = ['HDR', 'HDR10', 'HDR+'];
+  // Picture presets are SDR display filters; they never claim HDR output.
+  int _pictureMode = 0;
+  static const List<String> _pictureLabels = ['Natural', 'Vivid', 'Cinema'];
 
-  // VR mode: 0 = Off, 1 = VR 360 Sphere, 2 = VR 3D Headset (Side-by-Side)
+  // These are display modes, not spherical 360-degree VR.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['VR', 'VR 360°', '3D Headset'];
+  static const List<String> _viewLabels = ['Flat', 'Motion Pan', 'Split View'];
+  bool _hasMotionSensors = false;
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
   double _gyroPitch = 0.0;
 
-  static const List<double> _hdr10VividMatrix = [
+  static const List<double> _vividPictureMatrix = [
     1.22, -0.08, -0.04, 0, -8,
     -0.04, 1.18, -0.04, 0, -8,
     -0.04, -0.08, 1.26, 0, -8,
     0, 0, 0, 1, 0,
   ];
 
-  static const List<double> _hdrCinemaMatrix = [
+  static const List<double> _cinemaPictureMatrix = [
     1.16, -0.04, -0.02, 0, -5,
     -0.02, 1.12, -0.02, 0, -5,
     -0.04, -0.06, 1.08, 0, -5,
@@ -135,6 +137,9 @@ class _LocalMediaPlayerScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Video playback uses immersive sticky mode so system bars do not shrink
+    // the viewing surface. Android can reveal them temporarily with a swipe.
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
 
     final playlist = widget.playlist;
     _currentIndex = playlist == null || playlist.isEmpty
@@ -149,9 +154,13 @@ class _LocalMediaPlayerScreenState
     );
     _videoController = VideoController(_player);
 
-    _configureDolbyAndAudioPassthrough();
+    // Keep libmpv's default audio routing and the user's hardware-decoding
+    // preference. Forced SPDIF passthrough is not safe across phone speakers,
+    // Bluetooth devices, HDMI receivers, and older Android decoders.
     _initDeviceVolumeSync();
+    _initDeviceBrightnessSync();
     _loadPlayerUserSettings();
+    unawaited(_detectMotionSensors());
 
     _positionSubscription = _player.stream.position.listen((position) {
       if (!mounted) return;
@@ -159,21 +168,44 @@ class _LocalMediaPlayerScreenState
         setState(() => _position = position);
       }
       if (_hasSuccessfulLoad && !_isSwitching) _saveProgress();
+      _updateNativeMediaSession();
     });
 
     _durationSubscription = _player.stream.duration.listen((duration) {
       if (!mounted) return;
       setState(() => _duration = duration);
+      _updateNativeMediaSession(force: true);
     });
 
     _playingSubscription = _player.stream.playing.listen((playing) {
       if (!mounted) return;
       setState(() => _isPlaying = playing);
       if (playing) {
+        unawaited(_mediaChannel.invokeMethod('requestAudioFocus'));
         _scheduleHideControls();
       } else {
+        unawaited(_mediaChannel.invokeMethod('abandonAudioFocus'));
         _hideControlsTimer?.cancel();
         setState(() => _showControls = true);
+      }
+      _updateNativeMediaSession(force: true);
+    });
+
+    _mediaChannel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'pause':
+        case 'audioFocusLost':
+          await _player.pause();
+          break;
+        case 'play':
+          await _player.play();
+          break;
+        case 'next':
+          if (_hasNextVideo) await _changeVideo(_currentIndex + 1);
+          break;
+        case 'previous':
+          if (_hasPreviousVideo) await _changeVideo(_currentIndex - 1);
+          break;
       }
     });
 
@@ -202,6 +234,26 @@ class _LocalMediaPlayerScreenState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openVideo();
     });
+  }
+
+  void _updateNativeMediaSession({bool force = false}) {
+    if (!mounted) return;
+    final now = DateTime.now();
+    final lastUpdate = _lastNativeMediaSessionUpdateAt;
+    if (!force &&
+        lastUpdate != null &&
+        now.difference(lastUpdate) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastNativeMediaSessionUpdateAt = now;
+    unawaited(
+      _mediaChannel.invokeMethod('updateMediaSession', {
+        'title': _currentVideo.fileName,
+        'playing': _isPlaying,
+        'durationMs': _duration.inMilliseconds,
+        'positionMs': _position.inMilliseconds,
+      }).catchError((_) {}),
+    );
   }
 
   Future<void> _loadPlayerUserSettings() async {
@@ -253,7 +305,7 @@ class _LocalMediaPlayerScreenState
       _subtitleColor = subCol == 'Yellow'
           ? const Color(0xFFFACC15)
           : (subCol == 'Cyan'
-              ? const Color(0xFF38BDF8)
+              ? const Color(0xFF20C6B7)
               : (subCol == 'Green' ? const Color(0xFF4ADE80) : Colors.white));
 
       final sleepStr = map['Display & Interface::Sleep timer'] ?? 'Disabled';
@@ -274,25 +326,30 @@ class _LocalMediaPlayerScreenState
     } catch (_) {}
   }
 
-  Future<void> _configureDolbyAndAudioPassthrough() async {
+  Future<void> _detectMotionSensors() async {
     try {
-      final dynamic nativePlayer = _player.platform;
-      await nativePlayer.setProperty('hwdec', 'auto-safe');
-      await nativePlayer.setProperty('volume-max', '200');
-      await nativePlayer.setProperty('audio-channels', 'auto-safe');
-      await nativePlayer.setProperty(
-        'audio-spdif',
-        'ac3,eac3,truehd,dts,dts-hd,mlp',
-      );
-      await nativePlayer.setProperty('ad-lavc-downmix', 'no');
-    } catch (_) {}
+      final available = await _sysChannel.invokeMethod<bool>('hasMotionSensors') ?? false;
+      if (!mounted) return;
+      setState(() => _hasMotionSensors = available);
+    } catch (_) {
+      if (mounted) setState(() => _hasMotionSensors = false);
+    }
   }
 
   Future<void> _initDeviceVolumeSync() async {
     try {
-      final devVol = await _sysChannel.invokeMethod<int>('getDeviceVolumePercent');
+      final devVol = await _sysChannel.invokeMethod<num>('getDeviceVolumePercent');
       if (devVol != null && mounted) {
         setState(() => _volume = devVol.toDouble().clamp(0.0, 100.0));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _initDeviceBrightnessSync() async {
+    try {
+      final value = await _sysChannel.invokeMethod<num>('getWindowBrightness');
+      if (value != null && mounted) {
+        setState(() => _brightness = value.toDouble().clamp(0.0, 100.0));
       }
     } catch (_) {}
   }
@@ -311,16 +368,18 @@ class _LocalMediaPlayerScreenState
     });
 
     try {
+      final dynamic nativePlayer = _player.platform;
       if (clamped <= 100.0) {
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': clamped.round(),
         });
-        await _player.setVolume(100.0);
+        await nativePlayer.setProperty('volume', '100');
       } else {
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': 100,
         });
-        await _player.setVolume(clamped);
+        await nativePlayer.setProperty('volume-max', '200');
+        await nativePlayer.setProperty('volume', clamped.toStringAsFixed(1));
       }
     } catch (_) {
       await _player.setVolume(clamped.clamp(0.0, 100.0));
@@ -328,7 +387,10 @@ class _LocalMediaPlayerScreenState
   }
 
   Future<void> _applyBrightnessTotal(double newBri) async {
+    // 0–100% controls Android window brightness; 100–200% uses MPV's
+    // video-only brightness property, without a white overlay or HDR filter.
     final clamped = newBri.clamp(0.0, 200.0);
+    final panelBrightness = clamped.clamp(0.0, 100.0);
     setState(() {
       _brightness = clamped;
       _activeSideIndicator = 'brightness';
@@ -341,22 +403,100 @@ class _LocalMediaPlayerScreenState
 
     try {
       await _sysChannel.invokeMethod('setWindowBrightness', {
-        'brightness': (clamped / 200.0).clamp(0.02, 1.0),
+        'brightness': (panelBrightness / 100.0).clamp(0.02, 1.0),
       });
+    } catch (_) {}
+
+    try {
+      final dynamic nativePlayer = _player.platform;
+      final lift = ((clamped - 100.0) / 100.0 * 30.0).clamp(0.0, 30.0);
+      await nativePlayer.setProperty('brightness', lift.toStringAsFixed(1));
     } catch (_) {}
   }
 
-  void _cycleHdrMode() {
+  Future<Map<String, Object?>> _readHdrStatus() async {
+    var displayHdrSupported = false;
+    var hdrTypes = <int>[];
+    var transfer = 'unavailable';
+    try {
+      final info = await _sysChannel.invokeMethod<Map<Object?, Object?>>(
+        'getHdrDisplayCapabilities',
+      );
+      displayHdrSupported = info?['supported'] == true;
+      hdrTypes = (info?['types'] as List<dynamic>? ?? const [])
+          .whereType<num>()
+          .map((value) => value.toInt())
+          .toList(growable: false);
+    } catch (_) {}
+
+    try {
+      final dynamic nativePlayer = _player.platform;
+      transfer = (await nativePlayer.getProperty('video-params/gamma'))
+          .toString()
+          .toLowerCase();
+    } catch (_) {}
+
+    final sourceHdr = transfer.contains('pq') || transfer.contains('hlg');
+    return {
+      'displaySupported': displayHdrSupported,
+      'hdrTypes': hdrTypes,
+      'transfer': transfer,
+      'sourceHdr': sourceHdr,
+    };
+  }
+
+  void _showHdrInfo() {
+    _revealControlsAndResetTimer();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF101A2A),
+        title: const Text('HDR Status', style: TextStyle(color: Colors.white)),
+        content: FutureBuilder<Map<String, Object?>>(
+          future: _readHdrStatus(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return const SizedBox(
+                height: 54,
+                child: Center(child: CircularProgressIndicator(color: _accent)),
+              );
+            }
+            final status = snapshot.data!;
+            final displaySupported = status['displaySupported'] == true;
+            final sourceHdr = status['sourceHdr'] == true;
+            final transfer = status['transfer'];
+            final types = (status['hdrTypes'] as List<int>).join(', ');
+            return Text(
+              'Display HDR support: ${displaySupported ? 'Detected' : 'Not detected'}'
+              '\nHDR display types: ${types.isEmpty ? 'None reported' : types}'
+              '\nVideo transfer metadata: $transfer'
+              '\nHDR source detected: ${sourceHdr ? 'Yes' : 'Not detected'}'
+              '\n\nActual HDR output still depends on decoder and Android video-surface passthrough. This status does not claim HDR playback is active.',
+              style: const TextStyle(color: Colors.white70),
+            );
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _cyclePictureMode() {
     _revealControlsAndResetTimer();
     setState(() {
-      _hdrMode = (_hdrMode + 1) % _hdrLabels.length;
+      _pictureMode = (_pictureMode + 1) % _pictureLabels.length;
     });
   }
 
   void _cycleVrMode() {
     _revealControlsAndResetTimer();
     setState(() {
-      _vrMode = (_vrMode + 1) % _vrLabels.length;
+      _vrMode = (_vrMode + 1) % _viewLabels.length;
       if (_vrMode == 0) {
         _vrYaw = 0.0;
         _vrPitch = 0.0;
@@ -369,7 +509,7 @@ class _LocalMediaPlayerScreenState
 
   void _syncVrGyroSensor() {
     _vrGyroTimer?.cancel();
-    if (_vrMode == 0) {
+    if (_vrMode == 0 || !_hasMotionSensors) {
       try {
         _sysChannel.invokeMethod('stopVrGyro');
       } catch (_) {}
@@ -378,14 +518,14 @@ class _LocalMediaPlayerScreenState
     try {
       _sysChannel.invokeMethod('startVrGyro');
     } catch (_) {}
-    _vrGyroTimer = Timer.periodic(const Duration(milliseconds: 16), (_) async {
+    _vrGyroTimer = Timer.periodic(const Duration(milliseconds: 33), (_) async {
       if (!mounted || _vrMode == 0) return;
       try {
         final res = await _sysChannel.invokeMethod<Map<Object?, Object?>>('getVrGyroAngles');
         if (res != null && mounted) {
           final yaw = (res['yaw'] as num?)?.toDouble() ?? 0.0;
           final pitch = (res['pitch'] as num?)?.toDouble() ?? 0.0;
-          if ((yaw - _gyroYaw).abs() > 0.002 || (pitch - _gyroPitch).abs() > 0.002) {
+          if ((yaw - _gyroYaw).abs() > 0.005 || (pitch - _gyroPitch).abs() > 0.005) {
             setState(() {
               _gyroYaw = yaw;
               _gyroPitch = pitch;
@@ -455,6 +595,9 @@ class _LocalMediaPlayerScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+    }
     if (state == AppLifecycleState.paused) {
       if (_pipModeSetting == 'Disabled' && _isPlaying) {
         _player.pause();
@@ -635,6 +778,77 @@ class _LocalMediaPlayerScreenState
     await _player.setVolume(_isMuted ? 0.0 : (_volume > 100.0 ? _volume : 100.0));
   }
 
+  Widget _buildSyncControl({
+    required String label,
+    required String value,
+    required VoidCallback onDecrease,
+    required VoidCallback onIncrease,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$label  $value',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Decrease $label',
+            onPressed: onDecrease,
+            icon: const Icon(Icons.remove_circle_outline, color: Colors.white70),
+          ),
+          IconButton(
+            tooltip: 'Increase $label',
+            onPressed: onIncrease,
+            icon: const Icon(Icons.add_circle_outline, color: _accent),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _adjustSubtitleDelay(double delta) async {
+    final next = (_subtitleDelaySeconds + delta).clamp(-10.0, 10.0);
+    setState(() => _subtitleDelaySeconds = next);
+    try {
+      final dynamic nativePlayer = _player.platform;
+      await nativePlayer.setProperty('sub-delay', next.toStringAsFixed(2));
+    } catch (_) {}
+  }
+
+  Future<void> _adjustAudioDelay(double delta) async {
+    final next = (_audioDelaySeconds + delta).clamp(-2.0, 2.0);
+    setState(() => _audioDelaySeconds = next);
+    try {
+      final dynamic nativePlayer = _player.platform;
+      await nativePlayer.setProperty('audio-delay', next.toStringAsFixed(2));
+    } catch (_) {}
+  }
+
+  Future<void> _pickExternalSubtitle(BuildContext sheetContext) async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['srt', 'ass', 'vtt'],
+      );
+      final path = result.isNotEmpty ? result.first.path : null;
+      if (path == null || path.isEmpty) return;
+      await _player.setSubtitleTrack(SubtitleTrack.uri(path));
+      if (mounted && sheetContext.mounted) Navigator.pop(sheetContext);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load subtitle file: $error')),
+      );
+    }
+  }
+
   void _showAudioTrackSheet() {
     _revealControlsAndResetTimer();
     final audioTracks = _tracks.audio;
@@ -662,6 +876,13 @@ class _LocalMediaPlayerScreenState
                 ),
               ),
               const SizedBox(height: 12),
+              _buildSyncControl(
+                label: 'Audio Delay',
+                value: '${(_audioDelaySeconds * 1000).round()} ms',
+                onDecrease: () => _adjustAudioDelay(-0.1),
+                onIncrease: () => _adjustAudioDelay(0.1),
+              ),
+              const Divider(color: Colors.white12),
               if (audioTracks.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
@@ -744,6 +965,22 @@ class _LocalMediaPlayerScreenState
                 ),
               ),
               const SizedBox(height: 12),
+              _buildSyncControl(
+                label: 'Subtitle Delay',
+                value: '${_subtitleDelaySeconds.toStringAsFixed(1)} s',
+                onDecrease: () => _adjustSubtitleDelay(-0.5),
+                onIncrease: () => _adjustSubtitleDelay(0.5),
+              ),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.add_to_drive_rounded, color: _accent),
+                title: const Text(
+                  'Load External Subtitle (.srt, .ass, .vtt)',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () => _pickExternalSubtitle(sheetCtx),
+              ),
+              const Divider(color: Colors.white12),
               ListTile(
                 dense: true,
                 leading: Icon(
@@ -827,14 +1064,14 @@ class _LocalMediaPlayerScreenState
         ),
       ),
     );
-    if (_hdrMode == 1) {
+    if (_pictureMode == 1) {
       surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdr10VividMatrix),
+        colorFilter: const ColorFilter.matrix(_vividPictureMatrix),
         child: surface,
       );
-    } else if (_hdrMode == 2) {
+    } else if (_pictureMode == 2) {
       surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdrCinemaMatrix),
+        colorFilter: const ColorFilter.matrix(_cinemaPictureMatrix),
         child: surface,
       );
     }
@@ -850,7 +1087,7 @@ class _LocalMediaPlayerScreenState
     final totalPitch = (_vrPitch + _gyroPitch).clamp(-0.85, 0.85);
     final m = Matrix4.identity()
       ..setEntry(3, 2, 0.0012)
-      ..scale(zoomScale, zoomScale, 1.0)
+      ..scaleByDouble(zoomScale, zoomScale, 1.0, 1.0)
       ..rotateX(totalPitch * 0.42)
       ..rotateY(-totalYaw * 0.48);
 
@@ -925,7 +1162,7 @@ class _LocalMediaPlayerScreenState
     );
   }
 
-  // Transparent text button in the Top Bar for HDR and VR only
+  // Compact picture and viewing controls in the player top bar.
   Widget _buildTopTransparentTextBtn({
     required String label,
     required bool active,
@@ -1015,7 +1252,15 @@ class _LocalMediaPlayerScreenState
 
   @override
   void dispose() {
+    // Restore the app-wide edge-to-edge layout when leaving the player.
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    _mediaChannel.setMethodCallHandler(null);
+    unawaited(_mediaChannel.invokeMethod('releaseMediaSession').catchError((_) {}));
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
+    _sysChannel.invokeMethod(
+      'setPlayerScreenLocked',
+      {'locked': false},
+    ).catchError((_) {});
     _hideControlsTimer?.cancel();
     _hudTimer?.cancel();
     _vrGyroTimer?.cancel();
@@ -1074,8 +1319,8 @@ class _LocalMediaPlayerScreenState
         const SingleActivator(LogicalKeyboardKey.keyM): () {
           if (!_isLocked) _toggleMute();
         },
-        const SingleActivator(LogicalKeyboardKey.keyH): () {
-          if (!_isLocked) _cycleHdrMode();
+        const SingleActivator(LogicalKeyboardKey.keyP): () {
+          if (!_isLocked) _cyclePictureMode();
         },
         const SingleActivator(LogicalKeyboardKey.keyV): () {
           if (!_isLocked) _cycleVrMode();
@@ -1122,8 +1367,7 @@ class _LocalMediaPlayerScreenState
                     : (details) {
                         _holdStartX = details.localPosition.dx;
                         _holdStartPosMs = _position.inMilliseconds;
-                        _seekOriginPosMs = _position.inMilliseconds;
-                        final width = MediaQuery.sizeOf(context).width;
+                                    final width = MediaQuery.sizeOf(context).width;
                         if (details.localPosition.dx >= width * 0.5) {
                           _savedSpeedBeforeHold = _playbackSpeed;
                           setState(() => _isHolding2x = true);
@@ -1165,8 +1409,7 @@ class _LocalMediaPlayerScreenState
                           final target = _position;
                           setState(() {
                             _isHoldSlideSeeking = false;
-                            _seekPreviewBytes = null;
-                          });
+                                          });
                           _seek(target).then((_) {
                             if (mounted && !_isPlaying) {
                               _player.play();
@@ -1180,8 +1423,7 @@ class _LocalMediaPlayerScreenState
                         _panStartX = details.localPosition.dx;
                         _panStartY = details.localPosition.dy;
                         _panStartPosMs = _position.inMilliseconds;
-                        _seekOriginPosMs = _position.inMilliseconds;
-                        _panMode = 'none';
+                                      _panMode = 'none';
                       },
                 onPanUpdate: _isLocked
                     ? null
@@ -1245,8 +1487,7 @@ class _LocalMediaPlayerScreenState
                           final target = _position;
                           setState(() {
                             _isHoldSlideSeeking = false;
-                            _seekPreviewBytes = null;
-                            _panMode = 'none';
+                                              _panMode = 'none';
                           });
                           _seek(target).then((_) {
                             if (mounted && !_isPlaying) {
@@ -1279,6 +1520,53 @@ class _LocalMediaPlayerScreenState
 
                     if (_isDraggingSlider || _isHoldSlideSeeking)
                       _buildLiveSeekPreviewOverlay(),
+
+                    if (_hasNextVideo &&
+                        _duration > const Duration(seconds: 20) &&
+                        _position >= _duration - const Duration(seconds: 10) &&
+                        _position < _duration &&
+                        _isPlaying &&
+                        !_isSwitching)
+                      Positioned(
+                        right: 20,
+                        bottom: 108,
+                        child: Material(
+                          color: Colors.black.withValues(alpha: 0.58),
+                          borderRadius: BorderRadius.circular(24),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () => _changeVideo(_currentIndex + 1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                  color: _accent.withValues(alpha: 0.72),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.skip_next_rounded,
+                                      color: _accent, size: 20),
+                                  SizedBox(width: 7),
+                                  Text(
+                                    'Next Episode',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
 
                     if (_isHolding2x)
                       Positioned(
@@ -1325,7 +1613,7 @@ class _LocalMediaPlayerScreenState
                         color: _accent,
                       ),
 
-                    // TOP OVERLAY BAR: Back, Title, Transparent HDR & VR text, Lock, Audio, Subtitles, Aspect Ratio, Fullscreen
+                    // TOP OVERLAY BAR: Logo Back, Title, Colour & View Modes, Lock, Audio, Subtitles, Aspect Ratio, Fullscreen
                     Positioned(
                       top: 0,
                       left: 0,
@@ -1352,13 +1640,9 @@ class _LocalMediaPlayerScreenState
                                 padding: const EdgeInsets.fromLTRB(12, 6, 14, 18),
                                 child: Row(
                                   children: [
-                                    IconButton(
-                                      tooltip: 'Back',
+                                    OrixonLogoBackButton(
                                       onPressed: () => Navigator.of(context).maybePop(),
-                                      icon: const Icon(
-                                        Icons.arrow_back_rounded,
-                                        color: Colors.white,
-                                      ),
+                                      size: 30,
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
@@ -1378,15 +1662,23 @@ class _LocalMediaPlayerScreenState
                                     ),
                                     if (!_isLocked) ...[
                                       _buildTopTransparentTextBtn(
-                                        label: _hdrLabels[_hdrMode],
-                                        active: _hdrMode != 0,
-                                        onTap: _cycleHdrMode,
+                                        label: _pictureLabels[_pictureMode],
+                                        active: _pictureMode != 0,
+                                        onTap: _cyclePictureMode,
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
-                                        label: _vrLabels[_vrMode],
+                                        label: _vrMode == 1 && !_hasMotionSensors
+                                            ? 'Touch Pan'
+                                            : _viewLabels[_vrMode],
                                         active: _vrMode != 0,
                                         onTap: _cycleVrMode,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      _buildTopTransparentTextBtn(
+                                        label: 'HDR Status',
+                                        active: false,
+                                        onTap: _showHdrInfo,
                                       ),
                                       const SizedBox(width: 4),
                                     ],
@@ -1394,6 +1686,10 @@ class _LocalMediaPlayerScreenState
                                       tooltip: 'Lock controls',
                                       onPressed: () {
                                         setState(() => _isLocked = !_isLocked);
+                                        _sysChannel.invokeMethod(
+                                          'setPlayerScreenLocked',
+                                          {'locked': _isLocked},
+                                        );
                                         _revealControlsAndResetTimer();
                                       },
                                       icon: Icon(
@@ -1506,8 +1802,7 @@ class _LocalMediaPlayerScreenState
                                                   maxMs > 0 ? maxMs.toDouble() : 1,
                                                 ),
                                                 onChangeStart: (_) {
-                                                  _seekOriginPosMs = _position.inMilliseconds;
-                                                  setState(() => _isDraggingSlider = true);
+                                                                                              setState(() => _isDraggingSlider = true);
                                                   _hideControlsTimer?.cancel();
                                                 },
                                                 onChanged: maxMs > 0
@@ -1519,8 +1814,7 @@ class _LocalMediaPlayerScreenState
                                                     ? (value) {
                                                         setState(() {
                                                           _isDraggingSlider = false;
-                                                          _seekPreviewBytes = null;
-                                                        });
+                                                                                                            });
                                                         _seek(
                                                           Duration(
                                                             milliseconds: value.round(),

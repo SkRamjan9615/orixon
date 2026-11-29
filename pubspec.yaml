@@ -1,5 +1,5 @@
 name: orixon
-description: "ORIXON - Standalone Cable TV Set-Top Box and Local Media Center."
+description: "ORIXON - Open-Source Digital Entertainment & Smart Utility Platform."
 publish_to: 'none'
 version: 1.1.2+12
 
@@ -17,6 +17,8 @@ dependencies:
   http: ^1.6.0
   file_picker: ^13.3.2
   cross_file: ^0.3.5+5
+  url_launcher: ^6.3.2
+  share_plus: ^13.3.1
   speech_to_text: ^7.5.0
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1

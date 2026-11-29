@@ -348,9 +348,27 @@ class _PlaylistManagementPanelState
               border: Border.all(color: Colors.white10),
             ),
             child: const Center(
-              child: Text(
-                'No IPTV Playlists Configured. Tap "+ ADD PLAYLIST" above.',
-                style: TextStyle(color: AppTheme.muted, fontSize: 12.5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.playlist_add_rounded, color: _accent, size: 30),
+                  SizedBox(height: 10),
+                  Text(
+                    'No IPTV Playlists Configured',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Add a playlist to start watching Live TV.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                  ),
+                ],
               ),
             ),
           );
@@ -360,7 +378,7 @@ class _PlaylistManagementPanelState
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: playlists.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, index) {
             final playlist = playlists[index];
             final isRemote = playlist.sourceUrlOrPath.startsWith('http://') ||
@@ -827,7 +845,7 @@ class _PlaylistManagementPanelState
                       )
                     : ListView.separated(
                         itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
                         itemBuilder: (_, idx) {
                           final ch = filtered[idx];
                           final checked =
@@ -884,7 +902,7 @@ class _PlaylistManagementPanelState
                                         ? Image.network(
                                             ch.logoUrl.trim(),
                                             fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) =>
+                                            errorBuilder: (_, _, _) =>
                                                 const Icon(
                                                   Icons.live_tv_rounded,
                                                   size: 18,
@@ -1074,7 +1092,7 @@ class _PlaylistManagementPanelState
 
                         return ListView.separated(
                           itemCount: list.length,
-                          separatorBuilder: (_, __) =>
+                          separatorBuilder: (_, _) =>
                               const SizedBox(height: 6),
                           itemBuilder: (_, i) {
                             final ch = list[i];
@@ -1130,7 +1148,7 @@ class _PlaylistManagementPanelState
                                           ? Image.network(
                                               ch.logoUrl.trim(),
                                               fit: BoxFit.contain,
-                                              errorBuilder: (_, __, ___) =>
+                                              errorBuilder: (_, _, _) =>
                                                   const Icon(
                                                     Icons.live_tv_rounded,
                                                     size: 18,

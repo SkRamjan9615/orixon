@@ -5,9 +5,11 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../os_shell/presentation/widgets/playlist_management_panel.dart';
+import '../../../core/widgets/orixon_logo_back_button.dart';
 
 class _Setting {
   const _Setting(
@@ -28,9 +30,10 @@ class _Setting {
 }
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.database, this.initialCategory});
+  const SettingsScreen({super.key, required this.database, this.initialCategory, this.onBack});
   final AppDatabase database;
   final String? initialCategory;
+  final VoidCallback? onBack;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -39,8 +42,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
-  static const _accent = Color(0xFF38BDF8);
-  static const _surface = Color(0xFF0C1526);
+  static const _accent = Color(0xFF20C6B7);
+  static const _surface = Color(0xFF101A2A);
 
   final List<(String, IconData)> _categories = const [
     ('Playlist Management', Icons.playlist_play_rounded),
@@ -131,7 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'Audio & Subtitles': [
       _Setting(
         'Digital audio output (passthrough)',
-        options: ['Auto (Dolby Atmos / HDMI eARC)', 'PCM Stereo', 'Disabled'],
+        options: ['Auto (Digital Surround / HDMI eARC)', 'PCM Stereo', 'Disabled'],
         icon: Icons.speaker_group_rounded,
       ),
       _Setting(
@@ -175,6 +178,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Setting('Playback history', icon: Icons.history_rounded),
       _Setting('Incognito mode', icon: Icons.visibility_off_outlined),
       _Setting(
+        'WebX Search Engine',
+        options: ['Privacy Search', 'General Search', 'Alternative Search', 'Regional Search', 'Web Search'],
+        icon: Icons.search_rounded,
+      ),
+      _Setting('Share Hub 15m Auto-Stop', icon: Icons.timer_outlined),
+      _Setting(
         'Clear playback history',
         isAction: true,
         isDestructive: true,
@@ -182,6 +191,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     ],
     'System & Advanced': [
+      _Setting(
+        'Workspace Preset',
+        options: ['All-in-One', 'TV', 'Media Hub', 'File Hub', 'WebX'],
+        icon: Icons.dashboard_customize_rounded,
+      ),
+      _Setting('TV module', icon: Icons.live_tv_rounded),
+      _Setting('Media Hub module', icon: Icons.movie_creation_outlined),
+      _Setting('File Hub module', icon: Icons.folder_copy_rounded),
+      _Setting('Share Hub module', icon: Icons.qr_code_rounded),
+      _Setting('WebX module', icon: Icons.public_rounded),
+      _Setting('Double-Back to Exit', icon: Icons.exit_to_app_rounded),
+      _Setting('Storage & Cache', isAction: true, icon: Icons.storage_rounded),
       _Setting(
         'Network caching value',
         options: [
@@ -197,11 +218,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         options: [
           'Auto',
           'Orixon',
-          'LibVLC Media Player',
-          'Android TV Native (ExoPlayer)',
+          'Media Player Compatible',
+          'Android TV Native Player',
           'Smart TV OTT Client',
-          'Mozilla/5.0 Web Client',
-          'FFmpeg Stream Engine (Lavf)',
+          'Standard Web Client',
+          'Stream Compatibility Engine',
         ],
         icon: Icons.dns_rounded,
       ),
@@ -222,9 +243,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   int _selected = 0;
   bool _loading = true;
-  bool _hasNewUpdate = false;
-  String _remoteVersionTag = '';
   Map<String, String> _values = {};
+  final TextEditingController _settingsSearchController =
+      TextEditingController();
 
   @override
   void initState() {
@@ -235,6 +256,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _loadSettings();
     _silentCheckUpdateStatus();
+  }
+
+  @override
+  void dispose() {
+    _settingsSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSettings() async {
@@ -261,6 +288,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _key(String section, String title) => '$section::$title';
 
   Future<void> _save(String section, _Setting setting, String value) async {
+    if (section == 'System & Advanced' &&
+        setting.title.endsWith(' module') &&
+        value == 'false') {
+      const moduleKeys = [
+        'TV module',
+        'Media Hub module',
+        'File Hub module',
+        'Share Hub module',
+        'WebX module',
+      ];
+      final anotherModuleRemainsEnabled = moduleKeys.any(
+        (module) =>
+            module != setting.title &&
+            _values[_key('System & Advanced', module)] != 'false',
+      );
+      if (!anotherModuleRemainsEnabled) {
+        _showToast('At least one module must remain enabled.');
+        return;
+      }
+    }
     final key = _key(section, setting.title);
     setState(() => _values[key] = value);
     try {
@@ -273,6 +320,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               category: section,
             ),
           );
+      if (setting.title == 'Android TV interface') {
+        await _sysChannel.invokeMethod('setTvInterfaceMode', {
+          'enabled': value == 'true',
+        });
+      }
       if (setting.title == 'App Theme') {
         await widget.database
             .into(widget.database.appSettings)
@@ -292,12 +344,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _boolValue(String section, _Setting item) {
     final raw = _values[_key(section, item.title)];
     if (raw == null) {
-      return item.title == 'Android TV interface' ||
+      return item.title == 'Double-Back to Exit' ||
           item.title == 'Video thumbnails' ||
           item.title == 'Show seen video marker' ||
           item.title == 'Auto load subtitles' ||
           item.title == 'Auto rescan' ||
-          item.title == 'Playback history';
+          item.title == 'Playback history' ||
+          item.title.endsWith(' module') ||
+          item.title == 'Share Hub 15m Auto-Stop';
     }
     return raw == 'true';
   }
@@ -342,8 +396,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     const currentVersion = '1.1.2';
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 10)
-        ..badCertificateCallback = (_, _, _) => true;
+        ..connectionTimeout = const Duration(seconds: 10);
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
@@ -356,10 +409,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         final rawTag = (json['tag_name'] ?? '').toString().trim();
         final cleanLatest = rawTag.toLowerCase().replaceAll(RegExp(r'^v'), '').trim();
         if (cleanLatest.isNotEmpty && cleanLatest != currentVersion && mounted) {
-          setState(() {
-            _hasNewUpdate = true;
-            _remoteVersionTag = rawTag;
-          });
+          // A newer release is available; update status is surfaced by the
+          // explicit update action rather than hidden state.
         }
       } else {
         await resp.drain<void>();
@@ -373,8 +424,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showToast('Checking for updates...');
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 12)
-        ..badCertificateCallback = (_, _, _) => true;
+        ..connectionTimeout = const Duration(seconds: 12);
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
@@ -410,18 +460,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           apkDownloadUrl == null ||
           apkDownloadUrl.isEmpty) {
         client.close();
-        if (mounted) {
-          setState(() => _hasNewUpdate = false);
-        }
         _showToast('No update available');
         return;
-      }
-
-      if (mounted) {
-        setState(() {
-          _hasNewUpdate = true;
-          _remoteVersionTag = rawTag;
-        });
       }
 
       int received = 0;
@@ -440,7 +480,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 backgroundColor: const Color(0xFF081121),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFF38BDF8)),
+                  side: const BorderSide(color: Color(0xFF20C6B7)),
                 ),
                 title: Text(
                   'Update Available ($rawTag) • Downloading',
@@ -451,7 +491,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     LinearProgressIndicator(
                       value: total > 0 ? (received / total).clamp(0.0, 1.0) : null,
-                      color: const Color(0xFF38BDF8),
+                      color: const Color(0xFF20C6B7),
                       backgroundColor: Colors.white12,
                     ),
                     const SizedBox(height: 12),
@@ -582,7 +622,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (picked == 'Custom Photo (Choose from Gallery)') {
         try {
           final res = await FilePicker.pickFiles(type: FileType.image);
-          final path = (res != null && res.isNotEmpty) ? res.first.path : null;
+          final path = res.isNotEmpty ? res.first.path : null;
           if (path != null && path.isNotEmpty) {
             await _save(section, item, 'Custom Photo::$path');
             _showToast('${item.title} updated from Gallery');
@@ -593,6 +633,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return;
       }
       await _save(section, item, picked);
+      if (item.title == 'Workspace Preset') {
+        await _applyWorkspacePreset(picked);
+      }
+    }
+  }
+
+  Future<void> _applyWorkspacePreset(String preset) async {
+    const presets = <String, Set<String>>{
+      'All-in-One': {'TV module', 'Media Hub module', 'File Hub module', 'Share Hub module', 'WebX module'},
+      'TV': {'TV module'},
+      'Media Hub': {'Media Hub module'},
+      'File Hub': {'File Hub module'},
+      'WebX': {'WebX module'},
+    };
+    final enabled = presets[preset];
+    if (enabled == null) return;
+    final modules = const [
+      'TV module',
+      'Media Hub module',
+      'File Hub module',
+      'Share Hub module',
+      'WebX module',
+    ];
+    for (final module in modules) {
+      final value = enabled.contains(module);
+      _values[_key('System & Advanced', module)] = value.toString();
+      await widget.database
+          .into(widget.database.appSettings)
+          .insertOnConflictUpdate(
+            AppSettingsCompanion.insert(
+              key: _key('System & Advanced', module),
+              value: value.toString(),
+              category: 'System & Advanced',
+            ),
+          );
+    }
+    if (mounted) {
+      setState(() {});
+      _showToast('$preset workspace enabled');
     }
   }
 
@@ -623,6 +702,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (title == 'Clear media database') {
       await widget.database.delete(widget.database.mediaFiles).go();
       _showToast('Media Hub database cleared');
+      return;
+    }
+
+    if (title == 'Storage & Cache') {
+      await _showStorageCacheManager();
       return;
     }
 
@@ -833,7 +917,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Official Open-Source Cross-Platform Media Center & Smart TV OS.',
+                        'Official Open-Source Digital Entertainment Platform.',
                         style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.4),
                       ),
                     ],
@@ -872,7 +956,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'ORIXON is strictly a general-purpose media player, playlist organizer, and OS launcher interface. ORIXON does NOT provide, host, bundle, or distribute any TV channels, M3U playlists, or copyrighted video content.',
+                  'ORIXON is strictly a general-purpose media player, playlist organizer, and launcher interface. ORIXON does NOT provide, host, bundle, or distribute any TV channels, M3U playlists, or copyrighted video content.',
                   style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.45),
                 ),
               ],
@@ -1057,7 +1141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       fontWeight: FontWeight.w900,
                       letterSpacing: 4.5,
                       shadows: [
-                        Shadow(color: Color(0x9938BDF8), blurRadius: 14),
+                        Shadow(color: Color(0x9920C6B7), blurRadius: 14),
                       ],
                     ),
                   ),
@@ -1279,7 +1363,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           fit: StackFit.expand,
           children: [
             Image.file(f, width: double.infinity, height: double.infinity, fit: BoxFit.fill, gaplessPlayback: true),
-            Container(color: const Color(0xFF03060E).withValues(alpha: 0.55)),
+            Container(color: const Color(0xFF080D18).withValues(alpha: 0.55)),
           ],
         );
       }
@@ -1287,7 +1371,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (wp == 'Minimal OLED Pitch') {
       return Container(color: Colors.black);
     }
-    List<Color> cols = const [Color(0xFF0B203E), Color(0xFF03060E)];
+    List<Color> cols = const [Color(0xFF0B203E), Color(0xFF080D18)];
     if (wp == 'Cosmic Nebula') {
       cols = const [Color(0xFF3B106C), Color(0xFF16072E), Color(0xFF040208)];
     } else if (wp == 'Cyberpunk Grid') {
@@ -1319,9 +1403,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           _buildActiveThemeBackdrop(),
           SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator(color: _accent))
-            : LayoutBuilder(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+              child: TextField(
+                controller: _settingsSearchController,
+                readOnly: true,
+                onTap: _openSettingsSearch,
+                decoration: InputDecoration(
+                  hintText: 'Quick Find across all settings...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: const Icon(Icons.keyboard_return_rounded),
+                  filled: true,
+                  fillColor: _surface.withValues(alpha: 0.85),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator(color: _accent))
+                  : LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 640;
                   if (isCompact) {
@@ -1355,10 +1462,214 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   );
                 },
               ),
-          ),
+            ),
+          ],
+        ),
+      ),
         ],
       ),
     );
+  }
+
+  Future<int> _directoryBytes(Directory directory) async {
+    if (!await directory.exists()) return 0;
+    var total = 0;
+    try {
+      await for (final entity in directory.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          try { total += await entity.length(); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  Future<Map<String, int>> _readCacheUsage() async {
+    final temporary = await getTemporaryDirectory();
+    final thumbnails = await _directoryBytes(
+      Directory('${temporary.path}/orixon_thumbnails'),
+    );
+    var webx = 0;
+    try {
+      webx = await _sysChannel.invokeMethod<int>('getWebXCacheBytes') ?? 0;
+    } catch (_) {}
+    return {'thumbnails': thumbnails, 'webx': webx};
+  }
+
+  Future<void> _showStorageCacheManager() async {
+    var usage = _readCacheUsage();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF080D18),
+          title: const Text('Storage & Cache'),
+          content: SizedBox(
+            width: 380,
+            child: FutureBuilder<Map<String, int>>(
+              future: usage,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const SizedBox(
+                    height: 90,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final values = snapshot.data ?? const {'thumbnails': 0, 'webx': 0};
+                String mb(int bytes) => '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.image_outlined, color: _accent),
+                      title: const Text('Thumbnail cache'),
+                      trailing: Text(mb(values['thumbnails'] ?? 0)),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.language_rounded, color: _accent),
+                      title: const Text('WebX cache'),
+                      trailing: Text(mb(values['webx'] ?? 0)),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Cache files are temporary and can be rebuilt when needed.',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => setDialogState(() => usage = _readCacheUsage()),
+              child: const Text('REFRESH'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('CLOSE'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final temporary = await getTemporaryDirectory();
+                final thumbnails = Directory('${temporary.path}/orixon_thumbnails');
+                if (await thumbnails.exists()) {
+                  try { await thumbnails.delete(recursive: true); } catch (_) {}
+                }
+                try {
+                  await _sysChannel.invokeMethod('clearWebXCache');
+                } catch (_) {}
+                if (dialogContext.mounted) {
+                  setDialogState(() => usage = _readCacheUsage());
+                }
+              },
+              child: const Text('CLEAR CACHE'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSettingsSearch() async {
+    var query = '';
+    _settingsSearchController.clear();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final normalized = query.toLowerCase();
+          final matches = _settings.entries.expand((entry) {
+            return entry.value
+                .where((setting) =>
+                    setting.title.toLowerCase().contains(normalized))
+                .map((setting) => (section: entry.key, setting: setting));
+          }).toList(growable: false);
+          final categoryMatches = _categories
+              .where((category) =>
+                  category.$1.toLowerCase().contains(normalized) &&
+                  !_settings.containsKey(category.$1))
+              .toList(growable: false);
+          return AlertDialog(
+            backgroundColor: const Color(0xFF080D18),
+            title: const Text('Find a Setting'),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _settingsSearchController,
+                    autofocus: true,
+                    onChanged: (value) => setDialogState(() => query = value.trim()),
+                    decoration: const InputDecoration(
+                      hintText: 'Search settings...',
+                      prefixIcon: Icon(Icons.search_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: matches.isEmpty && categoryMatches.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No matching settings',
+                              style: TextStyle(color: Colors.white60),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: matches.length + categoryMatches.length,
+                            itemBuilder: (_, index) {
+                              if (index >= matches.length) {
+                                final category = categoryMatches[index - matches.length];
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(category.$1),
+                                  subtitle: const Text('Category'),
+                                  onTap: () {
+                                    final categoryIndex = _categories.indexWhere(
+                                      (item) => item.$1 == category.$1,
+                                    );
+                                    if (categoryIndex >= 0) {
+                                      setState(() => _selected = categoryIndex);
+                                    }
+                                    Navigator.of(dialogContext).pop();
+                                  },
+                                );
+                              }
+                              final match = matches[index];
+                              return ListTile(
+                                dense: true,
+                                title: Text(match.setting.title),
+                                subtitle: Text(match.section),
+                                onTap: () {
+                                  final categoryIndex = _categories.indexWhere(
+                                    (category) => category.$1 == match.section,
+                                  );
+                                  if (categoryIndex >= 0) {
+                                    setState(() => _selected = categoryIndex);
+                                  }
+                                  Navigator.of(dialogContext).pop();
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('CLOSE'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    _settingsSearchController.clear();
   }
 
   Widget _buildTvCategoryRail() {
@@ -1371,6 +1682,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 14, 14, 10),
             child: Row(
               children: [
+                OrixonLogoBackButton(
+                  onPressed: widget.onBack ??
+                      () => Navigator.of(context).maybePop(),
+                  size: 28,
+                ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
@@ -1395,6 +1712,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       letterSpacing: 1.2,
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Find a setting',
+                  onPressed: _openSettingsSearch,
+                  icon: const Icon(Icons.search_rounded, color: _accent),
                 ),
               ],
             ),
@@ -1454,11 +1776,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildMobileCategoryRow() {
-    return ListView.builder(
+    return ListView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      itemCount: _categories.length,
-      itemBuilder: (context, index) {
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: OrixonLogoBackButton(
+            onPressed: widget.onBack ??
+                () => Navigator.of(context).maybePop(),
+            size: 28,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Find a setting',
+          onPressed: _openSettingsSearch,
+          icon: const Icon(Icons.search_rounded, color: _accent),
+        ),
+        ...List.generate(_categories.length, (index) {
         final cat = _categories[index];
         final selected = _selected == index;
         return Padding(
@@ -1478,7 +1813,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onSelected: (_) => setState(() => _selected = index),
           ),
         );
-      },
+        }),
+      ],
     );
   }
 
@@ -1667,7 +2003,7 @@ class _AboutOrixonLogoPainter extends CustomPainter {
       center,
       radius,
       Paint()
-        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.25)
+        ..color = const Color(0xFF20C6B7).withValues(alpha: 0.25)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
     );
 
@@ -1677,12 +2013,12 @@ class _AboutOrixonLogoPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..shader = const SweepGradient(
         colors: [
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0369A1),
-          Color(0xFF0284C7),
+          Color(0xFF20C6B7),
         ],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
 
@@ -1732,7 +2068,7 @@ class _TvFocusableTileState extends State<_TvFocusableTile> {
   @override
   Widget build(BuildContext context) {
     final active = _focused || _hovered;
-    const accent = Color(0xFF38BDF8);
+    const accent = Color(0xFF20C6B7);
 
     return FocusableActionDetector(
       autofocus: widget.autofocus,

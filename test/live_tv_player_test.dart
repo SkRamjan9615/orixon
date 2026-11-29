@@ -131,7 +131,11 @@ Future<void> pumpPlayer(
     ),
   );
 
-  await tester.pumpAndSettle();
+  // LiveTvPlayer has an intentional repeating loading animation; settle its
+  // asynchronous open/failover work without waiting for that animation to stop.
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 1));
+  }
 }
 
 Future<void> disposePlayer(WidgetTester tester) async {

@@ -82,6 +82,38 @@ https://example.com/valid.m3u8
       expect(channels.single.streamUrl, 'https://example.com/valid.m3u8');
     });
 
+
+    test('assigns blank groups to Uncategorized instead of reusing prior group', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1 group-title="Sports",Sports One
+https://example.com/sports.m3u8
+#EXTINF:-1,No Category
+https://example.com/uncategorized.m3u8
+''';
+
+      final channels = M3uParser.parse(playlist);
+
+      expect(channels, hasLength(2));
+      expect(channels[0].groupTitle, 'Sports');
+      expect(channels[1].groupTitle, 'Uncategorized');
+    });
+
+    test('rejects unsupported URI schemes in playlist entries', () {
+      const playlist = '''
+#EXTM3U
+#EXTINF:-1,Unsafe Scheme
+javascript:alert(1)
+#EXTINF:-1,Valid Stream
+https://example.com/valid.m3u8
+''';
+
+      final channels = M3uParser.parse(playlist);
+
+      expect(channels, hasLength(1));
+      expect(channels.single.name, 'Valid Stream');
+    });
+
     test('ignores invalid entries without a URI scheme', () {
       const playlist = '''
 #EXTM3U
