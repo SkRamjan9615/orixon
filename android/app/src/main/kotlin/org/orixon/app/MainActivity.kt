@@ -1144,15 +1144,9 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 "clearWebXCache" -> {
                     try {
                         val active = WebxViewHolder.activeWebView
-                        if (active != null) {
-                            active.clearBrowsingData {
-                                webXCacheDirectory().deleteRecursively()
-                                result.success(true)
-                            }
-                        } else {
-                            webXCacheDirectory().deleteRecursively()
-                            result.success(true)
-                        }
+                        active?.clearCacheOnly()
+                        webXCacheDirectory().deleteRecursively()
+                        result.success(true)
                     } catch (_: Throwable) {
                         result.success(false)
                     }
@@ -1479,6 +1473,13 @@ class OrixonWebxPlatformView(
 
     fun evaluateJs(script: String, callback: (String?) -> Unit) {
         webView.evaluateJavascript(script) { value -> callback(value) }
+    }
+
+    fun clearCacheOnly() {
+        webView.post {
+            webView.stopLoading()
+            webView.clearCache(true)
+        }
     }
 
     fun clearBrowsingData(callback: () -> Unit) {
