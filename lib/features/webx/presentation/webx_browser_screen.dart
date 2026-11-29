@@ -1141,7 +1141,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                       ),
                     ),
 
-                  if (_activeTab.showHome) _buildDuckDuckGoHome(),
+                  if (_activeTab.showHome) _buildWebXHome(),
                 ],
               ),
             ),
