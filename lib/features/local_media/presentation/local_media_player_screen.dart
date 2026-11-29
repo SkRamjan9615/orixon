@@ -129,6 +129,9 @@ class _LocalMediaPlayerScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Video playback uses immersive sticky mode so system bars do not shrink
+    // the viewing surface. Android can reveal them temporarily with a swipe.
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
 
     final playlist = widget.playlist;
     _currentIndex = playlist == null || playlist.isEmpty
@@ -449,6 +452,9 @@ class _LocalMediaPlayerScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+    }
     if (state == AppLifecycleState.paused) {
       if (_pipModeSetting == 'Disabled' && _isPlaying) {
         _player.pause();
@@ -1009,6 +1015,8 @@ class _LocalMediaPlayerScreenState
 
   @override
   void dispose() {
+    // Restore the app-wide edge-to-edge layout when leaving the player.
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
     _sysChannel.invokeMethod(
       'setPlayerScreenLocked',
