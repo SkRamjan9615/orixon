@@ -287,6 +287,15 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 leading: const Icon(Icons.share_rounded, color: Colors.white70),
                 title: const Text('Share Video', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () async {
+                  final renderBox = ctx.findRenderObject() as RenderBox?;
+                  final screenSize = MediaQuery.sizeOf(ctx);
+                  final shareOrigin = renderBox != null
+                      ? renderBox.localToGlobal(Offset.zero) & renderBox.size
+                      : Rect.fromCenter(
+                          center: Offset(screenSize.width / 2, screenSize.height / 2),
+                          width: 1,
+                          height: 1,
+                        );
                   Navigator.pop(ctx);
                   try {
                     if (_usesAndroidMediaStore) {
@@ -295,10 +304,16 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                         'paths': [video.filePath],
                         'preferNearby': false,
                       });
+                    } else if (Platform.isLinux) {
+                      _showScanMessage(
+                        'Linux file sharing is not supported by the system share service yet. Use Orixon Share Hub instead.',
+                        isError: true,
+                      );
                     } else {
                       await Share.shareXFiles(
                         [XFile(video.filePath)],
                         text: video.fileName,
+                        sharePositionOrigin: shareOrigin,
                       );
                     }
                   } catch (e) {
