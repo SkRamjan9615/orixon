@@ -1143,9 +1143,16 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 "getWebXCacheBytes" -> result.success(webXCacheDirectory().let { directorySize(it) })
                 "clearWebXCache" -> {
                     try {
-                        WebxViewHolder.activeWebView?.clearCache()
-                        webXCacheDirectory().deleteRecursively()
-                        result.success(true)
+                        val active = WebxViewHolder.activeWebView
+                        if (active != null) {
+                            active.clearBrowsingData {
+                                webXCacheDirectory().deleteRecursively()
+                                result.success(true)
+                            }
+                        } else {
+                            webXCacheDirectory().deleteRecursively()
+                            result.success(true)
+                        }
                     } catch (_: Throwable) {
                         result.success(false)
                     }
