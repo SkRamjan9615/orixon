@@ -21,6 +21,7 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.view.MotionEvent
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -538,6 +539,29 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             netCallback?.let { cm?.unregisterNetworkCallback(it) }
             netCallback = null
         } catch (_: Throwable) {}
+    }
+
+    private fun scanMediaFile(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        if (path.isNullOrBlank()) {
+            result.error("INVALID_PATH", "A saved file path is required.", null)
+            return
+        }
+        val file = File(path)
+        if (!file.isFile) {
+            result.success(false)
+            return
+        }
+        try {
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(file.absolutePath),
+                null
+            ) { _, _ -> }
+            result.success(true)
+        } catch (_: Throwable) {
+            result.success(false)
+        }
     }
 
     private fun getVideoThumbnail(call: MethodCall, result: MethodChannel.Result) {
@@ -1096,6 +1120,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 "hasVideoPermission" -> result.success(hasVideoPermission())
                 "requestVideoPermission" -> requestVideoPermission(result)
                 "getVideoThumbnail" -> getVideoThumbnail(call, result)
+                "scanMediaFile" -> scanMediaFile(call, result)
                 "getNetworkStatus" -> result.success(getNetworkStatus())
                 "scanVideos" -> try { result.success(queryInternalVideos()) } catch (e: Exception) { result.error("SCAN_FAILED", e.message, null) }
                 else -> result.notImplemented()

@@ -1304,12 +1304,882 @@ class _FileHubScreenState extends State<FileHubScreen> {
               await req.response.close();
               return;
             }
+            final sharedFile = File(resolvedFile);
+            final fileLength = await sharedFile.length();
+            var start = 0;
+            var end = fileLength - 1;
+            var statusCode = HttpStatus.ok;
+            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader);
+            if (rangeHeader != null) {
+              final match = RegExp(r'^bytes=(\\d*)-(\\d*)
+          }
+
+          if (req.method == 'POST' && req.uri.path == '/upload') {
+            // Stream uploads directly to disk; permit large files without buffering in RAM.
+            const maxUploadBytes = 8 * 1024 * 1024 * 1024;
+            final rawName = req.uri.queryParameters['name'] ?? 'upload.bin';
+            final safeName = p.basename(rawName).replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_');
+            if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            final base = _volumes.isNotEmpty
+                ? _volumes.first.path
+                : '/storage/emulated/0';
+            final downloadDir = Directory(p.join(base, 'Download'));
+            await downloadDir.create(recursive: true);
+            final rootPath = await downloadDir.resolveSymbolicLinks();
+            final destination = p.join(rootPath, safeName);
+            if (p.dirname(destination) != rootPath) {
+              req.response.statusCode = HttpStatus.badRequest;
+              await req.response.close();
+              return;
+            }
+            if (req.contentLength > maxUploadBytes) {
+              req.response.statusCode = 413;
+              await req.response.close();
+              return;
+            }
+            if (FileSystemEntity.typeSync(destination, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+              req.response.statusCode = HttpStatus.conflict;
+              await req.response.close();
+              return;
+            }
+            final uploadFile = File(destination);
+            IOSink? sink;
+            var uploadCompleted = false;
+            var uploadCreated = false;
+            var received = 0;
+            try {
+              await uploadFile.create(exclusive: true);
+              uploadCreated = true;
+              final activeSink = uploadFile.openWrite(mode: FileMode.writeOnly);
+              sink = activeSink;
+              await for (final chunk in req) {
+                received += chunk.length;
+                if (received > maxUploadBytes) {
+                  await activeSink.close();
+                  sink = null;
+                  req.response.statusCode = 413;
+                  await req.response.close();
+                  return;
+                }
+                activeSink.add(chunk);
+              }
+              await activeSink.flush();
+              await activeSink.close();
+              sink = null;
+              uploadCompleted = true;
+            } finally {
+              try { await sink?.close(); } catch (_) {}
+              if (!uploadCompleted && uploadCreated) {
+                try { await uploadFile.delete(); } catch (_) {}
+              }
+            }
+            unawaited(_sysChannel.invokeMethod('scanMediaFile', {'path': destination}).catchError((_) {}));
+            unawaited(_loadEntries());
+            req.response.statusCode = HttpStatus.created;
+            req.response.write('Uploaded');
+            await req.response.close();
+            return;
+          }
+
+          if (req.method != 'GET' || req.uri.path != '/') {
+            req.response.statusCode = HttpStatus.notFound;
+            await req.response.close();
+            return;
+          }
+          final directory = Directory(_currentPath);
+          final items = directory.existsSync()
+              ? directory.listSync(followLinks: false).whereType<File>().toList()
+              : <File>[];
+          final rows = items.map((file) {
+            final name = _htmlEscape(p.basename(file.path));
+            final path = Uri.encodeComponent(file.path);
+            return '<div style="padding:8px;border-bottom:1px solid #1E293B">📄 $name <a style="color:#26E7FF;float:right" href="/download?token=$token&amp;path=$path">Download</a></div>';
+          }).join();
+          req.response.headers.contentType = ContentType.html;
+          req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+          req.response.headers.set('x-content-type-options', 'nosniff');
+          req.response.write('<html><body style="background:#050B14;color:#fff;font-family:sans-serif;padding:24px"><h2>ORIXON Wi-Fi File Hub</h2><input type="file" id="f"><button onclick="const x=document.getElementById(\'f\');if(x.files.length){fetch(\'/upload?token=$token&name=\'+encodeURIComponent(x.files[0].name),{method:\'POST\',body:x.files[0]}).then(r=>{if(!r.ok)throw Error(r.status);location.reload()}).catch(e=>alert(\'Upload failed: \'+e))}">Upload to ORIXON</button><hr>$rows</body></html>');
+          await req.response.close();
+        } catch (_) {
+          try {
+            req.response.statusCode = HttpStatus.internalServerError;
+            await req.response.close();
+          } catch (_) {}
+        }
+      });
+      if (mounted) setState(() => _httpShareRunning = true);
+      var autoStop = true;
+      try {
+        final db = widget.database;
+        if (db != null) {
+          final rows = await db.select(db.appSettings).get();
+          for (final row in rows) {
+            if (row.key == 'System & Advanced::Share Hub 15m Auto-Stop') {
+              autoStop = row.value != 'false';
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+      _shareAutoStopTimer?.cancel();
+      if (autoStop) {
+        _shareAutoStopTimer = Timer(
+          const Duration(minutes: 15),
+          () => _toggleHttpShare(false),
+        );
+      }
+      _showSnack(
+        autoStop
+            ? 'Protected Wi-Fi Share started. It will stop automatically in 15 minutes.'
+            : 'Protected Wi-Fi Share started.',
+      );
+    } catch (e) {
+      _httpShareToken = null;
+      _showSnack('Wi-Fi Share error: $e');
+    }
+  }
+
+  void _showFtpClientComingSoon() {
+    _showSnack('FTP Client is being implemented with encrypted FTPS support.');
+  }
+
+  Future<void> _toggleLanRadar(bool enable) async {
+    if (!enable) {
+      _lanBroadcastTimer?.cancel();
+      _lanRadarSocket?.close();
+      _lanRadarSocket = null;
+      if (mounted) setState(() => _lanRadarRunning = false);
+      return;
+    }
+    try {
+      await _detectLocalIp();
+      if (!_httpShareRunning) {
+        await _toggleHttpShare(true);
+        if (!_httpShareRunning) return;
+      }
+      _lanRadarSocket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 48888, reuseAddress: true)..broadcastEnabled = true;
+      _lanRadarSocket!.listen((ev) {
+        if (ev == RawSocketEvent.read) {
+          final dg = _lanRadarSocket?.receive();
+          if (dg == null || dg.address.address == _localIp) return;
+          final msg = utf8.decode(dg.data, allowMalformed: true);
+          if (msg.startsWith('ORIXON_PEER|')) {
+            final parts = msg.split('|');
+            if (mounted) setState(() => _lanPeers[dg.address.address] = _LanPeer(name: parts.length > 1 ? parts[1] : 'ORIXON', ip: dg.address.address, httpPort: _httpPort));
+          }
+        }
+      });
+      _lanBroadcastTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+        try { _lanRadarSocket?.send(utf8.encode('ORIXON_PEER|ORIXON|$_httpPort'), InternetAddress('255.255.255.255'), 48888); } catch (_) {}
+      });
+      if (mounted) setState(() => _lanRadarRunning = true);
+    } catch (_) {}
+  }
+
+  Widget _buildLeftSliderRail(_StorageVolumeInfo vol) {
+    return Container(
+      color: const Color(0xFF070D19),
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              OrixonLogoBackButton(
+                onPressed: widget.onBack ??
+                    () => Navigator.of(context).maybePop(),
+                size: 26,
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                'FILE HUB',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.2,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: _surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(vol.name, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                    Text('${_formatBytes(vol.freeBytes)} Free', style: const TextStyle(fontSize: 10.5, color: _cyan, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: vol.ratio,
+                    minHeight: 5,
+                    backgroundColor: Colors.white12,
+                    color: _cyan,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView.separated(
+              itemCount: _visibleSections.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 6),
+              itemBuilder: (context, idx) {
+                final sec = _visibleSections[idx];
+                final selected = _activeSection == sec;
+                return FocusableActionDetector(
+                  onShowFocusHighlight: (_) {},
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(13),
+                    onTap: () {
+                      setState(() => _activeSection = sec);
+                      _loadEntries();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        gradient: selected
+                            ? LinearGradient(colors: [sec.color.withValues(alpha: 0.28), Colors.transparent])
+                            : null,
+                        color: selected ? null : Colors.white.withValues(alpha: 0.02),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: selected ? sec.color : Colors.transparent,
+                          width: 1.4,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(sec.icon, color: selected ? sec.color : Colors.white70, size: 20),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  sec.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  
+
+  
+
+  Widget _buildShareHubPane() {
+    final files = _selectedPaths.where((p0) => FileSystemEntity.isFileSync(p0)).toList();
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        Wrap(
+          spacing: 14,
+          runSpacing: 14,
+          children: [
+            _shareCard(
+              icon: Icons.public_rounded,
+              title: 'Cloud Relay (Send & Receive)',
+              subtitle: 'Uploads to an external hosting service. Anyone with the link/token may download; do not share confidential files.',
+              badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
+              color: const Color(0xFF20C6B7),
+              active: true,
+              onTap: () => _shareViaGlobalCloudLink(files),
+            ),
+            _shareCard(
+              icon: Icons.cloud_download_rounded,
+              title: 'Receive File by Link',
+              subtitle: 'Receive files from external HTTPS links or secure share tokens',
+              badge: 'EXTERNAL RELAY',
+              color: const Color(0xFFA855F7),
+              active: true,
+              onTap: _receiveFileFromLinkDialog,
+            ),
+            _shareCard(
+              icon: Icons.wifi_tethering_rounded,
+              title: 'Android Share Sheet',
+              subtitle: 'Share through Android-supported apps and available device destinations',
+              badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
+              color: _cyan,
+              active: true,
+              onTap: () async {
+                if (files.isEmpty) {
+                  try {
+                    final picked = await FilePicker.pickFiles();
+                    if (picked.isNotEmpty) {
+                      final paths = picked.map((e) => e.path).whereType<String>().toList();
+                      if (paths.isNotEmpty) {
+                        await _shareNative(paths);
+                      }
+                    }
+                  } catch (_) {}
+                } else {
+                  await _shareNative(files);
+                }
+              },
+            ),
+            _shareCard(
+              icon: Icons.language_rounded,
+              title: 'Wi-Fi Web Portal (Send & Receive)',
+              subtitle: _httpShareRunning
+                  ? 'Open http://$_localIp:$_httpPort/?token=$_httpShareToken on your Wi-Fi browser'
+                  : 'Start protected local web server for browser upload & download',
+              badge: _httpShareRunning ? 'ACTIVE • :$_httpPort' : 'TAP TO START',
+              color: const Color(0xFF34D399),
+              active: _httpShareRunning,
+              onTap: () => _toggleHttpShare(!_httpShareRunning),
+            ),
+            _shareCard(
+              icon: Icons.wifi_tethering_rounded,
+              title: 'Hotspot Settings',
+              subtitle: 'Open Android hotspot and Wi-Fi sharing controls',
+              badge: 'DEVICE SETTINGS',
+              color: const Color(0xFF20C6B7),
+              active: false,
+              onTap: _openHotspotSettings,
+            ),
+            _shareCard(
+              icon: Icons.dns_rounded,
+              title: 'FTP Client (In Development)',
+              subtitle: 'Connect to an FTP / FTPS server to browse and transfer files',
+              badge: 'COMING SOON',
+              color: _gold,
+              active: false,
+              onTap: _showFtpClientComingSoon,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: _surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _lanRadarRunning ? _cyan : Colors.white12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.radar_rounded, color: _cyan),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Same-Network ORIXON Radar (Auto-Discover Devices on Wi-Fi)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                    ),
+                  ),
+                  Switch(value: _lanRadarRunning, onChanged: _toggleLanRadar),
+                ],
+              ),
+              Text(
+                _lanPeers.isEmpty
+                    ? (_lanRadarRunning
+                          ? 'Scanning Wi-Fi ($_localIp)... Turn ON Radar on your other ORIXON device.'
+                          : 'Enable Radar to automatically connect two ORIXON devices on the same Wi-Fi.')
+                    : 'Found ${_lanPeers.length} ORIXON device(s) on your network:',
+                style: const TextStyle(fontSize: 11.5, color: Colors.white60),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _shareCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String badge,
+    required Color color,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return SizedBox(
+      width: 280,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: active ? color.withValues(alpha: 0.16) : _surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: active ? color : Colors.white12, width: active ? 1.6 : 1.0),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Icon(icon, color: color, size: 28),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(badge, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w900, color: color)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 4),
+              Text(subtitle, style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRightFilePane() {
+    if (_activeSection == _FileSection.shareHub) {
+      return _buildShareHubPane();
+    }
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          decoration: const BoxDecoration(
+            color: Color(0xFF08101E),
+            border: Border(bottom: BorderSide(color: Colors.white10)),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  if (_activeSection == _FileSection.explorer)
+                    IconButton(
+                      tooltip: 'Up One Folder',
+                      onPressed: () {
+                        final parent = p.dirname(_currentPath);
+                        if (parent != _currentPath && Directory(parent).existsSync()) {
+                          setState(() => _currentPath = parent);
+                          _loadEntries();
+                        }
+                      },
+                      icon: const Icon(Icons.arrow_upward_rounded, size: 18, color: _cyan),
+                    ),
+                  if (_activeSection == _FileSection.explorer && !Platform.isAndroid)
+                    IconButton(
+                      tooltip: 'Choose Folder',
+                      onPressed: _chooseAccessibleFolder,
+                      icon: const Icon(Icons.folder_open_rounded, size: 19, color: _cyan),
+                    ),
+                  Expanded(
+                    child: SizedBox(
+                      height: 36,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (v) { _searchQuery = v; _loadEntries(); },
+                        style: const TextStyle(fontSize: 12.5),
+                        decoration: InputDecoration(
+                          hintText: 'Search in ${_activeSection == _FileSection.explorer ? p.basename(_currentPath) : _activeSection.title}...',
+                          prefixIcon: const Icon(Icons.search, size: 17, color: _cyan),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                          filled: true,
+                          fillColor: _surface,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'New Folder',
+                    onPressed: _activeSection == _FileSection.explorer
+                        ? _createNewFolder
+                        : null,
+                    icon: const Icon(Icons.create_new_folder_rounded, color: _cyan),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'File tools',
+                    color: _surface,
+                    onSelected: (value) {
+                      if (value == 'duplicates') _findDuplicateFiles();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'duplicates',
+                        child: Text('Find Duplicate Files'),
+                      ),
+                    ],
+                    icon: const Icon(Icons.more_vert_rounded, color: _cyan),
+                  ),
+                  IconButton(
+                    tooltip: _showHidden ? 'Hide Hidden Files' : 'Show Hidden Files',
+                    onPressed: () async {
+                      setState(() => _showHidden = !_showHidden);
+                      final db = widget.database;
+                      if (db != null) {
+                        try {
+                          await db.into(db.appSettings).insertOnConflictUpdate(
+                            AppSettingsCompanion.insert(
+                              key: 'Media Hub & Storage::Show hidden files',
+                              value: _showHidden ? 'true' : 'false',
+                              category: 'Media Hub & Storage',
+                            ),
+                          );
+                        } catch (_) {}
+                      }
+                      await _loadEntries();
+                    },
+                    icon: Icon(
+                      _showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded,
+                      color: _showHidden ? _cyan : Colors.white54,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: _gridView ? 'List View' : 'Grid View',
+                    onPressed: () => setState(() => _gridView = !_gridView),
+                    icon: Icon(_gridView ? Icons.view_list_rounded : Icons.grid_view_rounded, color: _cyan),
+                  ),
+                  if (!_hasAllFilesAccess)
+                    FilledButton.tonal(
+                      onPressed: _requestFullStoragePermission,
+                      child: const Text('Allow Storage'),
+                    ),
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    onPressed: _cleanJunkFiles,
+                    icon: const Icon(Icons.cleaning_services_rounded, size: 15),
+                    label: const Text('Clean Junk', style: TextStyle(fontSize: 11.5)),
+                  ),
+                ],
+              ),
+              if (_selectedPaths.isNotEmpty || _clipboardPaths.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (_selectedPaths.isNotEmpty) ...[
+                      FilledButton.tonalIcon(
+                        onPressed: _createZipFromSelected,
+                        icon: const Icon(Icons.folder_zip_rounded, size: 15),
+                        label: Text('ZIP (${_selectedPaths.length})'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _shareNative(_selectedPaths.toList()),
+                        icon: const Icon(Icons.share_rounded, size: 15),
+                        label: const Text('ORIXON SHARE'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() {
+                          _clipboardPaths..clear()..addAll(_selectedPaths);
+                          _clipboardIsCut = false;
+                          _selectedPaths.clear();
+                        }),
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        label: const Text('Copy'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() {
+                          _clipboardPaths..clear()..addAll(_selectedPaths);
+                          _clipboardIsCut = true;
+                          _selectedPaths.clear();
+                        }),
+                        icon: const Icon(Icons.content_cut_rounded, size: 15),
+                        label: const Text('Move'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _deleteSelected,
+                        icon: const Icon(Icons.delete_outline, size: 15, color: Colors.redAccent),
+                        label: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+                      ),
+                    ],
+                    if (_clipboardPaths.isNotEmpty)
+                      FilledButton.icon(
+                        onPressed: _pasteClipboardHere,
+                        icon: const Icon(Icons.content_paste_rounded, size: 15),
+                        label: Text('Paste (${_clipboardPaths.length}) Here'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator(color: _cyan))
+              : _entries.isEmpty
+                  ? const Center(child: Text('No files in this section', style: TextStyle(color: Colors.white54)))
+                  : _gridView
+                      ? GridView.builder(
+                          padding: const EdgeInsets.all(16),
+                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 190,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 12,
+                            childAspectRatio: 1.25,
+                          ),
+                          itemCount: _entries.length,
+                          itemBuilder: (_, idx) => _buildFileTile(_entries[idx], isGrid: true),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(14),
+                          itemCount: _entries.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 6),
+                          itemBuilder: (_, idx) => _buildFileTile(_entries[idx], isGrid: false),
+                        ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFileTile(FileSystemEntity ent, {required bool isGrid}) {
+    final isDir = ent is Directory;
+    final ext = p.extension(ent.path).toLowerCase();
+    final sel = _selectedPaths.contains(ent.path);
+    final icon = isDir
+        ? Icons.folder_rounded
+        : (ext == '.zip'
+              ? Icons.folder_zip_rounded
+              : (_matchesSection(ent.path, _FileSection.videos)
+                    ? Icons.play_circle_fill_rounded
+                    : Icons.insert_drive_file_rounded));
+    final color = isDir ? _cyan : (ext == '.zip' ? const Color(0xFF60A5FA) : const Color(0xFFD552FF));
+
+    if (isGrid) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _onTapEntity(ent),
+        onLongPress: () => setState(() => sel ? _selectedPaths.remove(ent.path) : _selectedPaths.add(ent.path)),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: sel ? const Color(0xFF17314F) : _surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: sel ? _cyan : Colors.white10),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: color, size: 34),
+              const SizedBox(height: 8),
+              Text(p.basename(ent.path), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+              Text(isDir ? 'Folder' : _formatBytes(_safeSize(ent as File)), style: const TextStyle(fontSize: 10, color: Colors.white54)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListTile(
+      dense: true,
+      tileColor: sel ? const Color(0xFF17314F) : _surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: sel ? _cyan : Colors.white10),
+      ),
+      onTap: () => _onTapEntity(ent),
+      leading: Checkbox(
+        value: sel,
+        onChanged: (v) => setState(() => v == true ? _selectedPaths.add(ent.path) : _selectedPaths.remove(ent.path)),
+      ),
+      title: Row(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(p.basename(ent.path), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+      subtitle: Text(isDir ? 'Folder • ${ent.path}' : '${_formatBytes(_safeSize(ent as File))} • ${ext.isEmpty ? "FILE" : ext.substring(1).toUpperCase()}'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!isDir && ext == '.zip')
+            TextButton(onPressed: () => _onTapEntity(ent), child: const Text('Extract')),
+          if (!isDir && (ext == '.m3u' || ext == '.m3u8'))
+            TextButton(onPressed: () => _importM3uToLiveTv(ent as File), child: const Text('Import TV')),
+          if (!isDir)
+            IconButton(onPressed: () => _shareNative([ent.path]), icon: const Icon(Icons.share_outlined, size: 18)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vol = _volumes.isNotEmpty
+        ? _volumes.first
+        : const _StorageVolumeInfo(
+            name: 'Internal Storage',
+            path: '/storage/emulated/0',
+            totalBytes: 0,
+            freeBytes: 0,
+          );
+
+    return Scaffold(
+      backgroundColor: _bg,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(0.6, -0.5),
+            radius: 1.2,
+            colors: [Color(0xFF0E1729), _bg],
+          ),
+        ),
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isCompact = constraints.maxWidth < 680;
+              if (isCompact) {
+                return Column(
+                  children: [
+                    SizedBox(
+                      height: 48,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        itemCount: _visibleSections.length + 1,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          if (idx == 0) {
+                            return OrixonLogoBackButton(
+                              onPressed: _handleFileHubBack,
+                              size: 28,
+                            );
+                          }
+                          final sec = _visibleSections[idx - 1];
+                          return ChoiceChip(
+                            selected: _activeSection == sec,
+                            avatar: Icon(sec.icon, size: 15, color: sec.color),
+                            label: Text(sec.title, style: const TextStyle(fontSize: 11.5)),
+                            onSelected: (_) { setState(() => _activeSection = sec); _loadEntries(); },
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(height: 1, color: Colors.white10),
+                    Expanded(child: _buildRightFilePane()),
+                  ],
+                );
+              }
+
+              final railW = (constraints.maxWidth * 0.27).clamp(225.0, 290.0);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: railW, child: _buildLeftSliderRail(vol)),
+                  Container(width: 1, color: Colors.white10),
+                  Expanded(child: _buildRightFilePane()),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+).firstMatch(rangeHeader.trim());
+              if (match == null || fileLength == 0) {
+                req.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$fileLength');
+                await req.response.close();
+                return;
+              }
+              final first = match.group(1) ?? '';
+              final last = match.group(2) ?? '';
+              if (first.isEmpty) {
+                final suffixLength = int.tryParse(last);
+                if (suffixLength == null || suffixLength <= 0) {
+                  req.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+                  req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$fileLength');
+                  await req.response.close();
+                  return;
+                }
+                start = (fileLength - suffixLength).clamp(0, fileLength);
+              } else {
+                start = int.tryParse(first) ?? fileLength;
+                end = last.isEmpty ? fileLength - 1 : (int.tryParse(last) ?? -1);
+              }
+              if (start >= fileLength || end < start) {
+                req.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$fileLength');
+                await req.response.close();
+                return;
+              }
+              end = end.clamp(0, fileLength - 1);
+              statusCode = HttpStatus.partialContent;
+            }
+            req.response.statusCode = statusCode;
+            req.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+            req.response.headers.set(HttpHeaders.contentLengthHeader, '${end - start + 1}');
+            if (statusCode == HttpStatus.partialContent) {
+              req.response.headers.set(
+                HttpHeaders.contentRangeHeader,
+                'bytes $start-$end/$fileLength',
+              );
+            }
+            final extension = p.extension(resolvedFile).toLowerCase();
+            final mimeType = switch (extension) {
+              '.mp4' | '.m4v' => 'video/mp4',
+              '.mkv' => 'video/x-matroska',
+              '.webm' => 'video/webm',
+              '.mov' => 'video/quicktime',
+              '.mp3' => 'audio/mpeg',
+              '.m4a' => 'audio/mp4',
+              '.aac' => 'audio/aac',
+              '.flac' => 'audio/flac',
+              _ => 'application/octet-stream',
+            };
+            req.response.headers.set(HttpHeaders.contentTypeHeader, mimeType);
             req.response.headers.set(
               'content-disposition',
               'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
             );
             req.response.headers.set('x-content-type-options', 'nosniff');
-            await req.response.addStream(File(resolvedFile).openRead());
+            await req.response.addStream(sharedFile.openRead(start, end + 1));
             await req.response.close();
             return;
           }
