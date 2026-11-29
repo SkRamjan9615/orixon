@@ -68,15 +68,19 @@ class PlaylistRepository {
     if (normalizedSource.isEmpty) {
       throw const PlaylistManagementException('Playlist URL or file path cannot be empty.');
     }
+    if (autoRefreshHours < 0) {
+      throw const PlaylistManagementException('Refresh interval cannot be negative.');
+    }
 
     return database.transaction(() async {
-      // Prevent duplicate playlists: if source URL/path already exists, reuse it!
+      // A source URL/path belongs to one playlist only. Never silently reuse it.
       final duplicate = await (database.select(database.playlists)
             ..where((table) => table.sourceUrlOrPath.equals(normalizedSource)))
           .getSingleOrNull();
-
       if (duplicate != null) {
-        return duplicate;
+        throw const PlaylistManagementException(
+          'A playlist with this source already exists.',
+        );
       }
 
       final id = await database.into(database.playlists).insert(
@@ -88,7 +92,7 @@ class PlaylistRepository {
                     ? null
                     : normalizedEpgUrl,
               ),
-              autoRefreshHours: Value(autoRefreshHours < 0 ? 0 : autoRefreshHours),
+              autoRefreshHours: Value(autoRefreshHours),
             ),
           );
 
@@ -106,18 +110,16 @@ class PlaylistRepository {
     return result.read(database.channels.id.count()) ?? 0;
   }
 
-  String _cleanBaseUrl(String rawUrl) {
-    final idx = rawUrl.indexOf('|');
-    return (idx >= 0 ? rawUrl.substring(0, idx) : rawUrl).trim().toLowerCase();
-  }
-
   int _allocateSafeChannelNumber({
     required Category category,
     required Category othersCategory,
     required Set<int> usedNumbers,
     int? currentNumber,
   }) {
-    if (currentNumber != null && !usedNumbers.contains(currentNumber)) {
+    if (currentNumber != null &&
+        currentNumber >= category.rangeStart &&
+        currentNumber <= category.rangeEnd &&
+        !usedNumbers.contains(currentNumber)) {
       return currentNumber;
     }
     try {
@@ -133,23 +135,14 @@ class PlaylistRepository {
               rangeEnd: category.rangeEnd,
               usedNumbers: usedNumbers,
             );
-    } catch (_) {
-      // IMPORTANT: Keep the channel's true category! Only allocate an available number!
-      try {
-        return channelNumberAllocator.allocate(
-          rangeStart: othersCategory.rangeStart,
-          rangeEnd: LiveTvCategories.othersRangeEnd,
-          usedNumbers: usedNumbers,
-        );
-      } catch (_) {
-        var next = usedNumbers.isEmpty
-            ? 1000
-            : (usedNumbers.reduce((a, b) => a > b ? a : b) + 1);
-        while (usedNumbers.contains(next)) {
-          next++;
-        }
-        return next;
-      }
+    } on ChannelNumberRangeFullException {
+      // A full requested category may use the reserved Others range, but
+      // never invent a number outside the configured global channel range.
+      return channelNumberAllocator.allocate(
+        rangeStart: othersCategory.rangeStart,
+        rangeEnd: LiveTvCategories.othersRangeEnd,
+        usedNumbers: usedNumbers,
+      );
     }
   }
 
@@ -178,31 +171,21 @@ class PlaylistRepository {
             ..where((table) => table.playlistId.equals(playlistId)))
           .get();
 
-      // Match existing channels in this playlist by exact name or URL so dynamic links update cleanly
-      final existingByName = <String, Channel>{};
-      final existingByUrl = <String, Channel>{};
-      for (final ch in existing) {
-        existingByName.putIfAbsent(ch.name.trim().toLowerCase(), () => ch);
-        existingByUrl.putIfAbsent(_cleanBaseUrl(ch.primaryUrl), () => ch);
-      }
-
-      final matchedExistingIds = <int>{};
-      final incomingToExistingId = <int, int>{};
-
-      for (var i = 0; i < incoming.length; i++) {
-        final src = incoming[i];
-        final byUrl = existingByUrl[_cleanBaseUrl(src.streamUrl)];
-        if (byUrl != null && !matchedExistingIds.contains(byUrl.id)) {
-          incomingToExistingId[i] = byUrl.id;
-          matchedExistingIds.add(byUrl.id);
-          continue;
-        }
-        final byName = existingByName[src.name.trim().toLowerCase()];
-        if (byName != null && !matchedExistingIds.contains(byName.id)) {
-          incomingToExistingId[i] = byName.id;
-          matchedExistingIds.add(byName.id);
-        }
-      }
+      // Match only by unique tvg-id, then exact stream URL fallback.
+      // Channel names are presentation metadata and must never be identity keys.
+      final incomingToExistingId = matcher.match(
+        incoming: incoming,
+        existing: existing
+            .map(
+              (channel) => ExistingPlaylistChannel(
+                id: channel.id,
+                tvgId: channel.epgChannelId,
+                streamUrl: channel.primaryUrl,
+              ),
+            )
+            .toList(growable: false),
+      );
+      final matchedExistingIds = incomingToExistingId.values.toSet();
 
       final staleIds = existing
           .where((ch) => !matchedExistingIds.contains(ch.id))
@@ -215,37 +198,14 @@ class PlaylistRepository {
       }
 
       final allChannels = await database.select(database.channels).get();
-      final otherPlaylistChannels = allChannels
-          .where((ch) => ch.playlistId != playlistId)
-          .toList();
-
-      // Track (name + baseUrl) across other playlists to prevent exact duplicates
-      // while allowing same channel name if the stream link is different!
-      final otherPlaylistsNameAndUrl = <String>{
-        for (final ch in otherPlaylistChannels)
-          '${ch.name.trim().toLowerCase()}||${_cleanBaseUrl(ch.primaryUrl)}',
-      };
-
       final usedNumbers = allChannels.map((c) => c.channelNumber).toSet();
       final othersCategory = await _getOrCreateCategory('Others');
 
       var inserted = 0;
       var updated = 0;
-      final isRemotePlaylist = playlist.sourceUrlOrPath.startsWith('http://') ||
-          playlist.sourceUrlOrPath.startsWith('https://');
 
       for (var i = 0; i < incoming.length; i++) {
         final source = incoming[i];
-        final normName = source.name.trim().toLowerCase();
-        final baseUrl = _cleanBaseUrl(source.streamUrl);
-
-        // If another playlist already has this EXACT same channel name AND exact same link,
-        // skip duplicating it (unless this is a local custom playlist the user built)
-        if (isRemotePlaylist &&
-            otherPlaylistsNameAndUrl.contains('$normName||$baseUrl')) {
-          continue;
-        }
-
         final requestedCategory = LiveTvCategories.resolve(source.groupTitle);
         final category = await _getOrCreateCategory(requestedCategory);
         final existingId = incomingToExistingId[i];
@@ -296,29 +256,6 @@ class PlaylistRepository {
           inserted++;
         }
 
-        // If this is a remote IPTV playlist, also propagate fresh dynamic stream links
-        // and true categories to any matching channel inside Custom/Local Playlists!
-        if (isRemotePlaylist) {
-          for (final otherCh in otherPlaylistChannels) {
-            if (otherCh.name.trim().toLowerCase() == normName) {
-              await (database.update(database.channels)
-                    ..where((t) => t.id.equals(otherCh.id)))
-                  .write(
-                ChannelsCompanion(
-                  primaryUrl: Value(source.streamUrl),
-                  categoryId: Value(
-                    otherCh.categoryId == othersCategory.id
-                        ? category.id
-                        : otherCh.categoryId,
-                  ),
-                  logoUrl: Value(
-                    source.logoUrl.isNotEmpty ? source.logoUrl : otherCh.logoUrl,
-                  ),
-                ),
-              );
-            }
-          }
-        }
       }
 
       await (database.update(database.playlists)

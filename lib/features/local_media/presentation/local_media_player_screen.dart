@@ -33,7 +33,7 @@ class LocalMediaPlayerScreen extends ConsumerStatefulWidget {
 class _LocalMediaPlayerScreenState
     extends ConsumerState<LocalMediaPlayerScreen> with WidgetsBindingObserver {
   String _pipModeSetting = 'Picture-in-Picture';
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
 
@@ -97,31 +97,15 @@ class _LocalMediaPlayerScreenState
   String? _activeSideIndicator;
   double _sideIndicatorValue = 100.0;
 
-  // HDR mode: 0 = Off, 1 = HDR10 Vivid, 2 = Cinema Warm HDR
-  int _hdrMode = 0;
-  static const List<String> _hdrLabels = ['HDR', 'HDR10', 'HDR+'];
-
-  // VR mode: 0 = Off, 1 = VR 360 Sphere, 2 = VR 3D Headset (Side-by-Side)
+  // HDR output is handled by the decoder, Android video surface and display.
+  // Do not simulate HDR with a color matrix: that can distort SDR and HDR alike.
+  // VR projection is not yet spherical; label the existing 2D effects honestly.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['VR', 'VR 360°', '3D Headset'];
+  static const List<String> _vrLabels = ['VR Off', 'Motion View (2D)', 'Stereo Preview (2D)'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
   double _gyroPitch = 0.0;
-
-  static const List<double> _hdr10VividMatrix = [
-    1.22, -0.08, -0.04, 0, -8,
-    -0.04, 1.18, -0.04, 0, -8,
-    -0.04, -0.08, 1.26, 0, -8,
-    0, 0, 0, 1, 0,
-  ];
-
-  static const List<double> _hdrCinemaMatrix = [
-    1.16, -0.04, -0.02, 0, -5,
-    -0.02, 1.12, -0.02, 0, -5,
-    -0.04, -0.06, 1.08, 0, -5,
-    0, 0, 0, 1, 0,
-  ];
 
   static const List<(String, BoxFit)> _fitModes = [
     ('Fit', BoxFit.contain),
@@ -135,6 +119,14 @@ class _LocalMediaPlayerScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Give the video the full display area; the player draws its own controls.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.black,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ));
 
     final playlist = widget.playlist;
     _currentIndex = playlist == null || playlist.isEmpty
@@ -151,6 +143,7 @@ class _LocalMediaPlayerScreenState
 
     _configureDolbyAndAudioPassthrough();
     _initDeviceVolumeSync();
+    _initDeviceBrightnessSync();
     _loadPlayerUserSettings();
 
     _positionSubscription = _player.stream.position.listen((position) {
@@ -253,7 +246,7 @@ class _LocalMediaPlayerScreenState
       _subtitleColor = subCol == 'Yellow'
           ? const Color(0xFFFACC15)
           : (subCol == 'Cyan'
-              ? const Color(0xFF38BDF8)
+              ? const Color(0xFF20C6B7)
               : (subCol == 'Green' ? const Color(0xFF4ADE80) : Colors.white));
 
       final sleepStr = map['Display & Interface::Sleep timer'] ?? 'Disabled';
@@ -290,9 +283,18 @@ class _LocalMediaPlayerScreenState
 
   Future<void> _initDeviceVolumeSync() async {
     try {
-      final devVol = await _sysChannel.invokeMethod<int>('getDeviceVolumePercent');
+      final devVol = await _sysChannel.invokeMethod<num>('getDeviceVolumePercent');
       if (devVol != null && mounted) {
         setState(() => _volume = devVol.toDouble().clamp(0.0, 100.0));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _initDeviceBrightnessSync() async {
+    try {
+      final deviceBrightness = await _sysChannel.invokeMethod<num>('getWindowBrightness');
+      if (deviceBrightness != null && mounted) {
+        setState(() => _brightness = deviceBrightness.toDouble().clamp(0.0, 100.0));
       }
     } catch (_) {}
   }
@@ -311,24 +313,32 @@ class _LocalMediaPlayerScreenState
     });
 
     try {
+      final dynamic nativePlayer = _player.platform;
       if (clamped <= 100.0) {
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': clamped.round(),
         });
-        await _player.setVolume(100.0);
+        await nativePlayer.setProperty('volume', '100');
       } else {
+        // Keep Android at hardware maximum and use MPV software gain.
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': 100,
         });
-        await _player.setVolume(clamped);
+        await nativePlayer.setProperty('volume-max', '200');
+        await nativePlayer.setProperty('volume', clamped.toStringAsFixed(1));
       }
     } catch (_) {
+      // Safe fallback if native software amplification is unavailable.
       await _player.setVolume(clamped.clamp(0.0, 100.0));
     }
   }
 
   Future<void> _applyBrightnessTotal(double newBri) async {
+    // 0–100% controls real Android window brightness. 100–200% adds a
+    // restrained software lift over the video only; it cannot exceed the
+    // physical panel's luminance and is separate from HDR.
     final clamped = newBri.clamp(0.0, 200.0);
+    final panelBrightness = clamped.clamp(0.0, 100.0);
     setState(() {
       _brightness = clamped;
       _activeSideIndicator = 'brightness';
@@ -341,16 +351,91 @@ class _LocalMediaPlayerScreenState
 
     try {
       await _sysChannel.invokeMethod('setWindowBrightness', {
-        'brightness': (clamped / 200.0).clamp(0.02, 1.0),
+        'brightness': (panelBrightness / 100.0).clamp(0.02, 1.0),
       });
+    } catch (_) {}
+
+    // Use libmpv's video brightness control for the 100–200% software range.
+    // Unlike a white overlay, this does not cover the whole video with a veil.
+    try {
+      final dynamic nativePlayer = _player.platform;
+      final lift = ((clamped - 100.0) / 100.0 * 30.0).clamp(0.0, 30.0);
+      await nativePlayer.setProperty('brightness', lift.toStringAsFixed(1));
     } catch (_) {}
   }
 
-  void _cycleHdrMode() {
+  Future<Map<String, Object?>> _readHdrStatus() async {
+    var displayHdrSupported = false;
+    var hdrTypes = <int>[];
+    var transfer = 'unavailable';
+    try {
+      final info = await _sysChannel.invokeMethod<Map<Object?, Object?>>(
+        'getHdrDisplayCapabilities',
+      );
+      displayHdrSupported = info?['supported'] == true;
+      hdrTypes = (info?['types'] as List<dynamic>? ?? const [])
+          .whereType<num>()
+          .map((value) => value.toInt())
+          .toList(growable: false);
+    } catch (_) {}
+
+    try {
+      final dynamic nativePlayer = _player.platform;
+      transfer = (await nativePlayer.getProperty('video-params/gamma'))
+          .toString()
+          .toLowerCase();
+    } catch (_) {}
+
+    final sourceHdr = transfer.contains('pq') || transfer.contains('hlg');
+    return {
+      'displaySupported': displayHdrSupported,
+      'hdrTypes': hdrTypes,
+      'transfer': transfer,
+      'sourceHdr': sourceHdr,
+    };
+  }
+
+  void _showHdrInfo() {
     _revealControlsAndResetTimer();
-    setState(() {
-      _hdrMode = (_hdrMode + 1) % _hdrLabels.length;
-    });
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF101A2A),
+        title: const Text('HDR Status', style: TextStyle(color: Colors.white)),
+        content: FutureBuilder<Map<String, Object?>>(
+          future: _readHdrStatus(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return const SizedBox(
+                height: 54,
+                child: Center(
+                  child: CircularProgressIndicator(color: _accent),
+                ),
+              );
+            }
+            final status = snapshot.data!;
+            final displaySupported = status['displaySupported'] == true;
+            final sourceHdr = status['sourceHdr'] == true;
+            final transfer = status['transfer'];
+            final types = (status['hdrTypes'] as List<int>).join(', ');
+            return Text(
+              'Display HDR support: ${displaySupported ? 'Detected' : 'Not detected'}'
+              '\nHDR display types: ${types.isEmpty ? 'None reported' : types}'
+              '\nVideo transfer metadata: $transfer'
+              '\nHDR source detected: ${sourceHdr ? 'Yes' : 'Not detected'}'
+              '\n\nActual HDR output still depends on decoder and Android video-surface passthrough. This status does not claim HDR playback is active.',
+              style: const TextStyle(color: Colors.white70),
+            );
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _cycleVrMode() {
@@ -455,7 +540,9 @@ class _LocalMediaPlayerScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
+    if (state == AppLifecycleState.resumed) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else if (state == AppLifecycleState.paused) {
       if (_pipModeSetting == 'Disabled' && _isPlaying) {
         _player.pause();
       }
@@ -631,13 +718,30 @@ class _LocalMediaPlayerScreenState
 
   Future<void> _toggleMute() async {
     _revealControlsAndResetTimer();
-    setState(() => _isMuted = !_isMuted);
-    await _player.setVolume(_isMuted ? 0.0 : (_volume > 100.0 ? _volume : 100.0));
+    if (_isMuted) {
+      // Restore the user's last selected level through the same hardware /
+      // software-gain path used by the volume gesture.
+      await _applyVolumeTotal(_volume <= 0 ? 100.0 : _volume);
+      return;
+    }
+
+    setState(() => _isMuted = true);
+    try {
+      await _sysChannel.invokeMethod('setDeviceVolumePercent', {'percent': 0});
+      final dynamic nativePlayer = _player.platform;
+      await nativePlayer.setProperty('volume', '0');
+    } catch (_) {
+      await _player.setVolume(0.0);
+    }
   }
 
   void _showAudioTrackSheet() {
     _revealControlsAndResetTimer();
     final audioTracks = _tracks.audio;
+    final seenAudioTrackIds = <String>{};
+    final visibleAudioTracks = audioTracks
+        .where((track) => track.id.isEmpty || seenAudioTrackIds.add(track.id))
+        .toList(growable: false);
     final activeAudio = _player.state.track.audio;
 
     showModalBottomSheet<void>(
@@ -662,7 +766,7 @@ class _LocalMediaPlayerScreenState
                 ),
               ),
               const SizedBox(height: 12),
-              if (audioTracks.isEmpty)
+              if (visibleAudioTracks.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
@@ -674,17 +778,24 @@ class _LocalMediaPlayerScreenState
                 Flexible(
                   child: ListView.builder(
                     shrinkWrap: true,
-                    itemCount: audioTracks.length,
+                    itemCount: visibleAudioTracks.length,
                     itemBuilder: (_, idx) {
-                      final track = audioTracks[idx];
+                      final track = visibleAudioTracks[idx];
                       final isSelected = track == activeAudio;
-                      final label = [
-                        if (track.title != null && track.title!.isNotEmpty)
-                          track.title!,
-                        if (track.language != null && track.language!.isNotEmpty)
-                          track.language!.toUpperCase(),
-                        'Track ${idx + 1} (${track.id})',
-                      ].join(' • ');
+                      final title = track.title?.trim();
+                      final language = track.language?.trim();
+                      final label = title != null && title.isNotEmpty
+                          ? title
+                          : (language != null && language.isNotEmpty
+                              ? language.toUpperCase()
+                              : 'Audio track ${idx + 1}');
+                      final detail = title != null &&
+                              title.isNotEmpty &&
+                              language != null &&
+                              language.isNotEmpty &&
+                              title.toLowerCase() != language.toLowerCase()
+                          ? language.toUpperCase()
+                          : null;
 
                       return ListTile(
                         dense: true,
@@ -702,6 +813,12 @@ class _LocalMediaPlayerScreenState
                                 isSelected ? FontWeight.w800 : FontWeight.w500,
                           ),
                         ),
+                        subtitle: detail == null
+                            ? null
+                            : Text(
+                                detail,
+                                style: const TextStyle(color: Colors.white60, fontSize: 11),
+                              ),
                         onTap: () {
                           _player.setAudioTrack(track);
                           Navigator.pop(sheetCtx);
@@ -827,17 +944,6 @@ class _LocalMediaPlayerScreenState
         ),
       ),
     );
-    if (_hdrMode == 1) {
-      surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdr10VividMatrix),
-        child: surface,
-      );
-    } else if (_hdrMode == 2) {
-      surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdrCinemaMatrix),
-        child: surface,
-      );
-    }
     return surface;
   }
 
@@ -956,9 +1062,10 @@ class _LocalMediaPlayerScreenState
     required bool isLeftPosition,
     required IconData icon,
     required double value,
+    required double maxValue,
     required Color color,
   }) {
-    final ratio = (value / 200.0).clamp(0.0, 1.0);
+    final ratio = (value / maxValue).clamp(0.0, 1.0);
     return Positioned(
       left: isLeftPosition ? 24 : null,
       right: isLeftPosition ? null : 24,
@@ -1015,6 +1122,9 @@ class _LocalMediaPlayerScreenState
 
   @override
   void dispose() {
+    // Restore system UI and system-managed brightness when leaving the player.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _sysChannel.invokeMethod('setWindowBrightness', {'brightness': -1.0}).catchError((_) {});
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
     _hideControlsTimer?.cancel();
     _hudTimer?.cancel();
@@ -1075,7 +1185,7 @@ class _LocalMediaPlayerScreenState
           if (!_isLocked) _toggleMute();
         },
         const SingleActivator(LogicalKeyboardKey.keyH): () {
-          if (!_isLocked) _cycleHdrMode();
+          if (!_isLocked) _showHdrInfo();
         },
         const SingleActivator(LogicalKeyboardKey.keyV): () {
           if (!_isLocked) _cycleVrMode();
@@ -1315,6 +1425,7 @@ class _LocalMediaPlayerScreenState
                             ? Icons.graphic_eq_rounded
                             : (_volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded),
                         value: _sideIndicatorValue,
+                        maxValue: 200.0,
                         color: _volume > 100 ? const Color(0xFFF59E0B) : _accent,
                       ),
                     if (_activeSideIndicator == 'brightness')
@@ -1322,7 +1433,10 @@ class _LocalMediaPlayerScreenState
                         isLeftPosition: false,
                         icon: Icons.wb_sunny_rounded,
                         value: _sideIndicatorValue,
-                        color: _accent,
+                        maxValue: 200.0,
+                        color: _sideIndicatorValue > 100
+                            ? const Color(0xFFF59E0B)
+                            : _accent,
                       ),
 
                     // TOP OVERLAY BAR: Back, Title, Transparent HDR & VR text, Lock, Audio, Subtitles, Aspect Ratio, Fullscreen
@@ -1376,11 +1490,11 @@ class _LocalMediaPlayerScreenState
                                         ),
                                       ),
                                     ),
-                                    if (!_isLocked) ...[
+                                    if (!_isLocked && MediaQuery.sizeOf(context).width >= 700) ...[
                                       _buildTopTransparentTextBtn(
-                                        label: _hdrLabels[_hdrMode],
-                                        active: _hdrMode != 0,
-                                        onTap: _cycleHdrMode,
+                                        label: 'HDR Status',
+                                        active: false,
+                                        onTap: _showHdrInfo,
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
@@ -1403,7 +1517,7 @@ class _LocalMediaPlayerScreenState
                                         color: _isLocked ? _accent : Colors.white,
                                       ),
                                     ),
-                                    if (!_isLocked) ...[
+                                    if (!_isLocked && MediaQuery.sizeOf(context).width >= 700) ...[
                                       IconButton(
                                         tooltip: 'Audio tracks',
                                         onPressed: _isReady ? _showAudioTrackSheet : null,
@@ -1429,14 +1543,45 @@ class _LocalMediaPlayerScreenState
                                         ),
                                       ),
                                     ],
-                                    IconButton(
-                                      tooltip: 'Picture-in-Picture (PiP)',
-                                      onPressed: _isReady ? _triggerPipMode : null,
-                                      icon: const Icon(
-                                        Icons.picture_in_picture_alt_rounded,
-                                        color: Colors.white,
+                                    if (MediaQuery.sizeOf(context).width >= 700)
+                                      IconButton(
+                                        tooltip: 'Picture-in-Picture (PiP)',
+                                        onPressed: _isReady ? _triggerPipMode : null,
+                                        icon: const Icon(
+                                          Icons.picture_in_picture_alt_rounded,
+                                          color: Colors.white,
+                                        ),
                                       ),
-                                    ),
+                                    if (!_isLocked && MediaQuery.sizeOf(context).width < 700)
+                                      PopupMenuButton<String>(
+                                        tooltip: 'More playback options',
+                                        icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+                                        color: const Color(0xFF101A2A),
+                                        onSelected: (action) {
+                                          switch (action) {
+                                            case 'hdr':
+                                              _showHdrInfo();
+                                            case 'vr':
+                                              _cycleVrMode();
+                                            case 'audio':
+                                              if (_isReady) _showAudioTrackSheet();
+                                            case 'subtitles':
+                                              if (_isReady) _showSubtitleTrackSheet();
+                                            case 'fit':
+                                              if (_isReady) _cycleAspectRatio();
+                                            case 'pip':
+                                              if (_isReady) _triggerPipMode();
+                                          }
+                                        },
+                                        itemBuilder: (context) => const [
+                                          PopupMenuItem(value: 'hdr', child: Text('HDR status')),
+                                          PopupMenuItem(value: 'vr', child: Text('VR preview')),
+                                          PopupMenuItem(value: 'audio', child: Text('Audio tracks')),
+                                          PopupMenuItem(value: 'subtitles', child: Text('Subtitles')),
+                                          PopupMenuItem(value: 'fit', child: Text('Aspect ratio')),
+                                          PopupMenuItem(value: 'pip', child: Text('Picture-in-Picture')),
+                                        ],
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1472,8 +1617,19 @@ class _LocalMediaPlayerScreenState
                               child: SafeArea(
                                 top: false,
                                 child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
-                                  child: Column(
+                                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xC90A1220),
+                                      borderRadius: BorderRadius.circular(24),
+                                      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                                      boxShadow: const [
+                                        BoxShadow(color: Colors.black54, blurRadius: 28, offset: Offset(0, 10)),
+                                      ],
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                                      child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Row(
@@ -1564,6 +1720,9 @@ class _LocalMediaPlayerScreenState
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Previous video',
                                                 onPressed: _hasPreviousVideo && !_isSwitching
                                                     ? () => _changeVideo(_currentIndex - 1)
@@ -1572,6 +1731,9 @@ class _LocalMediaPlayerScreenState
                                                 color: Colors.white,
                                               ),
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Rewind 10 seconds',
                                                 onPressed: _isReady && !_isSwitching
                                                     ? () => _seekRelative(const Duration(seconds: -10))
@@ -1582,12 +1744,10 @@ class _LocalMediaPlayerScreenState
                                               const SizedBox(width: 8),
                                               IconButton(
                                                 style: IconButton.styleFrom(
-                                                  backgroundColor: Colors.white.withValues(alpha: 0.12),
-                                                  foregroundColor: Colors.white,
-                                                  side: BorderSide(
-                                                    color: _accent.withValues(alpha: 0.65),
-                                                    width: 1.2,
-                                                  ),
+                                                  fixedSize: const Size(46, 46),
+                                                  backgroundColor: _accent,
+                                                  foregroundColor: const Color(0xFF080D18),
+                                                  shape: const CircleBorder(),
                                                 ),
                                                 onPressed: _isReady && !_isSwitching
                                                     ? _togglePlayback
@@ -1601,6 +1761,9 @@ class _LocalMediaPlayerScreenState
                                               ),
                                               const SizedBox(width: 8),
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Forward 10 seconds',
                                                 onPressed: _isReady && !_isSwitching
                                                     ? () => _seekRelative(const Duration(seconds: 10))
@@ -1609,6 +1772,9 @@ class _LocalMediaPlayerScreenState
                                                 color: Colors.white,
                                               ),
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Next video',
                                                 onPressed: _hasNextVideo && !_isSwitching
                                                     ? () => _changeVideo(_currentIndex + 1)
@@ -1632,6 +1798,8 @@ class _LocalMediaPlayerScreenState
                                         ],
                                       ),
                                     ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

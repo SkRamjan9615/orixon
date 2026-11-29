@@ -310,26 +310,9 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
-    private fun forceStartupVolumeTo75Percent() {
-        try {
-            val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
-                } catch (_: Throwable) {}
-            }
-            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val targetVol = Math.round(maxVol * 0.75f).toInt().coerceIn(1, maxVol)
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-        } catch (_: Throwable) {}
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         startFullAppGyroEngine()
-        forceStartupVolumeTo75Percent()
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 150)
-        mainHandler.postDelayed({ forceStartupVolumeTo75Percent() }, 400)
         enableNetworkTurboMode()
     }
 
@@ -790,20 +773,15 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     openUrlExternal(u)
                     result.success(true)
                 }
-                "setStartupVolume75" -> {
-                    forceStartupVolumeTo75Percent()
-                    result.success(true)
-                }
                 "getDeviceVolumePercent" -> {
-                    var pct = 75.0
-                    try {
+                    val pct = try {
                         val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         if (am != null) {
                             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                            pct = (curVol.toDouble() / maxVol.toDouble()) * 100.0
-                        }
-                    } catch (_: Throwable) {}
+                            (curVol.toDouble() / maxVol.toDouble()) * 100.0
+                        } else null
+                    } catch (_: Throwable) { null }
                     result.success(pct)
                 }
                 "setDeviceVolumePercent" -> {
@@ -839,6 +817,42 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     } catch (e: Exception) {
                         result.success(false)
                     }
+                }
+                "getHdrDisplayCapabilities" -> {
+                    val hdrInfo = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            val caps = window.decorView.display?.hdrCapabilities
+                            mapOf(
+                                "supported" to (caps?.supportedHdrTypes?.isNotEmpty() == true),
+                                "types" to (caps?.supportedHdrTypes?.toList() ?: emptyList<Int>()),
+                                "desiredMaxLuminance" to (caps?.desiredMaxLuminance ?: 0.0f),
+                                "desiredMaxAverageLuminance" to (caps?.desiredMaxAverageLuminance ?: 0.0f),
+                                "desiredMinLuminance" to (caps?.desiredMinLuminance ?: 0.0f)
+                            )
+                        } else {
+                            mapOf("supported" to false, "types" to emptyList<Int>())
+                        }
+                    } catch (_: Throwable) {
+                        mapOf("supported" to false, "types" to emptyList<Int>())
+                    }
+                    result.success(hdrInfo)
+                }
+                "getWindowBrightness" -> {
+                    val brightnessPercent = try {
+                        val windowBrightness = window.attributes.screenBrightness
+                        val normalized = if (windowBrightness >= 0f) {
+                            windowBrightness.toDouble()
+                        } else {
+                            val systemValue = Settings.System.getInt(
+                                contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                128
+                            )
+                            systemValue.toDouble() / 255.0
+                        }
+                        (normalized * 100.0).coerceIn(0.0, 100.0)
+                    } catch (_: Throwable) { 50.0 }
+                    result.success(brightnessPercent)
                 }
                 "setWindowBrightness" -> {
                     val b = (call.argument<Number>("brightness")?.toFloat() ?: -1.0f)
@@ -966,10 +980,15 @@ class OrixonWebxPlatformView(
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = true
+            // Web pages must not be able to read arbitrary local files.
+            allowFileAccess = false
             allowContentAccess = true
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            // Do not permit insecure HTTP subresources inside HTTPS pages.
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true

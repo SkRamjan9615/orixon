@@ -131,7 +131,11 @@ Future<void> pumpPlayer(
     ),
   );
 
-  await tester.pumpAndSettle();
+  // LiveTvPlayer intentionally runs a repeating light animation, so
+  // pumpAndSettle can never become idle. Pump deterministic frames instead.
+  for (var frame = 0; frame < 4; frame++) {
+    await tester.pump(const Duration(milliseconds: 1));
+  }
 }
 
 Future<void> disposePlayer(WidgetTester tester) async {

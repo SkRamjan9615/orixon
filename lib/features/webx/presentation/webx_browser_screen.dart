@@ -242,7 +242,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     final task = _WebDownloadTask(fileName: cleanName, url: url, savePath: p.join(folder, cleanName));
     setState(() => _downloads.insert(0, task));
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Downloading $cleanName...')));
-    final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
+    final client = HttpClient();
     try {
       final req = await client.getUrl(Uri.parse(url));
       final resp = await req.close();

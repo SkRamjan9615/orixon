@@ -1,6 +1,4 @@
 import '../../live_tv/presentation/widgets/live_tv_player.dart';
-import 'dart:typed_data';
-import 'package:media_kit/media_kit.dart' as mk;
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -23,10 +21,10 @@ import '../../webx/presentation/webx_browser_screen.dart';
 
 class OsTokens {
   static const Color bgBase = Colors.transparent;
-  static const Color surface = Color(0xFF0C1526);
-  static const Color cyan = Color(0xFF26E7FF);
+  static const Color surface = Color(0xFF101A2A);
+  static const Color cyan = Color(0xFF20C6B7);
   static const Color purple = Color(0xFFD552FF);
-  static const Color gold = Color(0xFFF59E0B);
+  static const Color gold = Color(0xFFD6AE58);
   static const Color liveGreen = Color(0xFF10B981);
   static const Color textSoft = Color(0xFFCBD5E1);
 }
@@ -56,14 +54,12 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   bool _showStartupIntro = true;
   double _introProgress = 0.0;
   Timer? _introTimer;
-  mk.Player? _chimePlayer;
 
   void _startNetflixStyleIntro() {
     if (!widget.enablePlayback) {
       _showStartupIntro = false;
       return;
     }
-    _playSoftStartupChime();
     const totalMs = 2200;
     const stepMs = 16;
     var elapsed = 0;
@@ -83,66 +79,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
         setState(() => _introProgress = elapsed / totalMs);
       }
     });
-  }
-
-  Future<void> _playSoftStartupChime() async {
-    try {
-      if (Platform.isAndroid) {
-        const sysCh = MethodChannel('com.example.orixon/system_tools');
-        unawaited(sysCh.invokeMethod('setStartupVolume75'));
-      }
-      final tmpFile = File('${Directory.systemTemp.path}/orixon_startup_chime_75.wav');
-      if (!tmpFile.existsSync()) {
-        const sampleRate = 22050;
-        const durationSec = 1.45;
-        final numSamples = (sampleRate * durationSec).toInt();
-        final pcm = ByteData(numSamples * 2);
-        for (var i = 0; i < numSamples; i++) {
-          final t = i / sampleRate;
-          final attack = (t / 0.08).clamp(0.0, 1.0);
-          final decay = math.exp(-t * 1.85);
-          final env = attack * decay * 0.92; // Full rich 92% normalized wave
-          // Rich Netflix/Cinema harmonic chord (A2, E3, A3, C#4, E4, A4)
-          final wave = 0.28 * math.sin(2 * math.pi * 110.0 * t) +
-              0.24 * math.sin(2 * math.pi * 220.0 * t) +
-              0.20 * math.sin(2 * math.pi * 329.63 * t) +
-              0.14 * math.sin(2 * math.pi * 440.0 * t) +
-              0.09 * math.sin(2 * math.pi * 554.37 * t) +
-              0.05 * math.sin(2 * math.pi * 659.25 * t);
-          final sample = (wave * env * 32767).round().clamp(-32768, 32767);
-          pcm.setInt16(i * 2, sample, Endian.little);
-        }
-        final wavHeader = ByteData(44);
-        final dataSize = numSamples * 2;
-        wavHeader.setUint32(0, 0x52494646, Endian.big);
-        wavHeader.setUint32(4, 36 + dataSize, Endian.little);
-        wavHeader.setUint32(8, 0x57415645, Endian.big);
-        wavHeader.setUint32(12, 0x666d7420, Endian.big);
-        wavHeader.setUint32(16, 16, Endian.little);
-        wavHeader.setUint16(20, 1, Endian.little);
-        wavHeader.setUint16(22, 1, Endian.little);
-        wavHeader.setUint32(24, sampleRate, Endian.little);
-        wavHeader.setUint32(28, sampleRate * 2, Endian.little);
-        wavHeader.setUint16(32, 2, Endian.little);
-        wavHeader.setUint16(34, 16, Endian.little);
-        wavHeader.setUint32(36, 0x64617461, Endian.big);
-        wavHeader.setUint32(40, dataSize, Endian.little);
-
-        final wavBytes = Uint8List(44 + dataSize);
-        wavBytes.setRange(0, 44, wavHeader.buffer.asUint8List());
-        wavBytes.setRange(44, 44 + dataSize, pcm.buffer.asUint8List());
-        await tmpFile.writeAsBytes(wavBytes, flush: true);
-      }
-
-      mk.MediaKit.ensureInitialized();
-      _chimePlayer = mk.Player();
-      await _chimePlayer!.setVolume(75.0);
-      await _chimePlayer!.open(mk.Media(tmpFile.path), play: true);
-      Future.delayed(const Duration(milliseconds: 1900), () {
-        _chimePlayer?.dispose();
-        _chimePlayer = null;
-      });
-    } catch (_) {}
   }
 
   Widget _buildNetflixStyleStartupOverlay() {
@@ -186,7 +122,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF38BDF8).withValues(alpha: 0.38 * easeEntry),
+                              color: const Color(0xFF20C6B7).withValues(alpha: 0.38 * easeEntry),
                               blurRadius: 42,
                               spreadRadius: 6,
                             ),
@@ -207,7 +143,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                         letterSpacing: 4.0 + 6.0 * easeEntry,
                         color: Colors.white,
                         shadows: const [
-                          Shadow(color: Color(0xFF38BDF8), blurRadius: 22),
+                          Shadow(color: Color(0xFF20C6B7), blurRadius: 22),
                         ],
                       ),
                     ),
@@ -378,7 +314,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   @override
   void dispose() {
     _introTimer?.cancel();
-    _chimePlayer?.dispose();
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
     _clockTimer.cancel();
@@ -890,7 +825,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             letterSpacing: 3.5,
             color: Colors.white,
             shadows: const [
-              Shadow(color: Color(0xFF38BDF8), blurRadius: 16),
+              Shadow(color: Color(0xFF20C6B7), blurRadius: 16),
             ],
           ),
         ),
@@ -1089,7 +1024,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       (
         'Settings',
         Icons.settings,
-        Color(0xFF38BDF8),
+        Color(0xFF20C6B7),
         'ADVANCED SETTINGS • Picture, Audio & System',
       ),
     ];
@@ -1596,7 +1531,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             if (items.isEmpty) {
               return Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0C1526).withValues(alpha: 0.65),
+                  color: const Color(0xFF101A2A).withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white10),
                 ),
@@ -1939,7 +1874,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             if (items.isEmpty) {
               return Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0C1526).withValues(alpha: 0.65),
+                  color: const Color(0xFF101A2A).withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.white10),
                 ),
@@ -2482,7 +2417,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                   color: const Color(0xFF081120),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: const Color(0xFF38BDF8).withValues(alpha: 0.55),
+                    color: const Color(0xFF20C6B7).withValues(alpha: 0.55),
                     width: 1.4,
                   ),
                 ),
@@ -2710,7 +2645,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF38BDF8),
+                            color: Color(0xFF20C6B7),
                             letterSpacing: 1.4,
                             decoration: TextDecoration.none,
                           ),
@@ -2961,7 +2896,7 @@ class _LogoPainter extends CustomPainter {
       c,
       r,
       Paint()
-        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.25)
+        ..color = const Color(0xFF20C6B7).withValues(alpha: 0.25)
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke * 1.35
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
@@ -2975,11 +2910,11 @@ class _LogoPainter extends CustomPainter {
       ..shader = const SweepGradient(
         colors: [
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
           Color(0xFF0284C7),
           Color(0xFF0369A1),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0284C7),
         ],
       ).createShader(rect);
@@ -3265,7 +3200,7 @@ class _RealTimeUniversalSearchBody extends StatefulWidget {
 
 class _RealTimeUniversalSearchBodyState
     extends State<_RealTimeUniversalSearchBody> {
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   final TextEditingController _ctrl = TextEditingController();
   final SpeechToText _speech = SpeechToText();
 
@@ -3729,8 +3664,8 @@ class _RealTimeUniversalSearchBodyState
                           ListTile(
                             dense: true,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            tileColor: const Color(0xFF38BDF8).withValues(alpha: 0.12),
-                            leading: const Icon(Icons.language_rounded, color: Color(0xFF38BDF8), size: 20),
+                            tileColor: const Color(0xFF20C6B7).withValues(alpha: 0.12),
+                            leading: const Icon(Icons.language_rounded, color: Color(0xFF20C6B7), size: 20),
                             title: Text(
                               _query.contains('.')
                                   ? 'Open Website "${_query.trim()}"'
@@ -3745,7 +3680,7 @@ class _RealTimeUniversalSearchBodyState
                               'Tap to open website directly in WebX Browser',
                               style: TextStyle(color: Colors.white54, fontSize: 11),
                             ),
-                            trailing: const Icon(Icons.open_in_new_rounded, color: Color(0xFF38BDF8), size: 18),
+                            trailing: const Icon(Icons.open_in_new_rounded, color: Color(0xFF20C6B7), size: 18),
                             onTap: () {
                               final raw = _query.trim();
                               final site = raw.contains('.')

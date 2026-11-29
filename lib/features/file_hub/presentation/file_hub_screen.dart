@@ -65,7 +65,7 @@ class _LanPeer {
 class _FileHubScreenState extends State<FileHubScreen> {
   static const MethodChannel _sysChannel = MethodChannel('com.example.orixon/system_tools');
   static const Color _bg = Colors.transparent;
-  static const Color _surface = Color(0xFF0C1526);
+  static const Color _surface = Color(0xFF101A2A);
   static const Color _cyan = Color(0xFF26E7FF);
   static const Color _gold = Color(0xFFF59E0B);
 
@@ -441,14 +441,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0A1426),
+        backgroundColor: const Color(0xFF080D18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF38BDF8)),
+          side: const BorderSide(color: Color(0xFF20C6B7)),
         ),
         title: const Row(
           children: [
-            Icon(Icons.public_rounded, color: Color(0xFF38BDF8)),
+            Icon(Icons.public_rounded, color: Color(0xFF20C6B7)),
             SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -464,10 +464,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
             ListTile(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: Color(0xFF38BDF8)),
+                side: const BorderSide(color: Color(0xFF20C6B7)),
               ),
-              tileColor: const Color(0xFF38BDF8).withValues(alpha: 0.12),
-              leading: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF38BDF8), size: 26),
+              tileColor: const Color(0xFF20C6B7).withValues(alpha: 0.12),
+              leading: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF20C6B7), size: 26),
               title: const Text(
                 'Send File (Create Share Code & Link)',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
@@ -534,8 +534,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
     // Primary Unblocked Global Cloud Relay: filebin.net (works across Jio/Airtel/Wi-Fi/Worldwide)
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30)
-        ..badCertificateCallback = (_, _, _) => true;
+        ..connectionTimeout = const Duration(seconds: 30);
+
       final targetUri = Uri.parse('https://filebin.net/$binId/$rawName');
       final req = await client.postUrl(targetUri);
       req.headers.set('User-Agent', 'Orixon/1.0');
@@ -555,8 +555,8 @@ class _FileHubScreenState extends State<FileHubScreen> {
     if (shareUrl == null) {
       try {
         final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 30)
-          ..badCertificateCallback = (_, _, _) => true;
+          ..connectionTimeout = const Duration(seconds: 30);
+
         final req = await client.putUrl(Uri.parse('https://bashupload.com/$rawName'));
         req.contentLength = file.lengthSync();
         await req.addStream(file.openRead());
@@ -584,14 +584,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0A1426),
+        backgroundColor: const Color(0xFF080D18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF38BDF8)),
+          side: const BorderSide(color: Color(0xFF20C6B7)),
         ),
         title: const Row(
           children: [
-            Icon(Icons.check_circle_rounded, color: Color(0xFF38BDF8)),
+            Icon(Icons.check_circle_rounded, color: Color(0xFF20C6B7)),
             SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -609,9 +609,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFF38BDF8).withValues(alpha: 0.14),
+                color: const Color(0xFF20C6B7).withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF38BDF8)),
+                border: Border.all(color: const Color(0xFF20C6B7)),
               ),
               child: Column(
                 children: [
@@ -649,7 +649,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               child: SelectableText(
                 shareUrl!,
                 style: const TextStyle(
-                  color: Color(0xFF38BDF8),
+                  color: Color(0xFF20C6B7),
                   fontWeight: FontWeight.w800,
                   fontSize: 12.5,
                 ),
@@ -673,10 +673,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
     final rawInput = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0A1426),
+        backgroundColor: const Color(0xFF080D18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF38BDF8)),
+          side: const BorderSide(color: Color(0xFF20C6B7)),
         ),
         title: const Text(
           'Receive File (Enter Code or Link)',
@@ -724,10 +724,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
       final saveDir = Directory(Platform.isAndroid ? '/storage/emulated/0/Download' : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads');
       if (!saveDir.existsSync()) saveDir.createSync(recursive: true);
       final savePath = p.join(saveDir.path, name);
-      final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
+      final client = HttpClient();
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', 'Orixon/1.0');
-      req.headers.set('Cookie', 'verified=2024-05-24');
       final resp = await req.close();
       final out = File(savePath).openWrite();
       await resp.pipe(out);
@@ -977,7 +976,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               title: 'Global Cloud Share (Send & Receive)',
               subtitle: 'Pick or use selected file to create a direct browser download link across any network',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
-              color: const Color(0xFF38BDF8),
+              color: const Color(0xFF20C6B7),
               active: true,
               onTap: () => _shareViaGlobalCloudLink(files),
             ),
@@ -1446,10 +1445,10 @@ class _OrixonBrandLogoPainter extends CustomPainter {
       ..shader = const SweepGradient(
         colors: [
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0284C7),
         ],
       ).createShader(rect);
