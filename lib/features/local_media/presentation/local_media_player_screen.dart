@@ -650,6 +650,10 @@ class _LocalMediaPlayerScreenState
   void _showAudioTrackSheet() {
     _revealControlsAndResetTimer();
     final audioTracks = _tracks.audio;
+    final seenAudioTrackIds = <String>{};
+    final visibleAudioTracks = audioTracks
+        .where((track) => track.id.isEmpty || seenAudioTrackIds.add(track.id))
+        .toList(growable: false);
     final activeAudio = _player.state.track.audio;
 
     showModalBottomSheet<void>(
@@ -674,7 +678,7 @@ class _LocalMediaPlayerScreenState
                 ),
               ),
               const SizedBox(height: 12),
-              if (audioTracks.isEmpty)
+              if (visibleAudioTracks.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 12),
                   child: Text(
@@ -686,9 +690,9 @@ class _LocalMediaPlayerScreenState
                 Flexible(
                   child: ListView.builder(
                     shrinkWrap: true,
-                    itemCount: audioTracks.length,
+                    itemCount: visibleAudioTracks.length,
                     itemBuilder: (_, idx) {
-                      final track = audioTracks[idx];
+                      final track = visibleAudioTracks[idx];
                       final isSelected = track == activeAudio;
                       final title = track.title?.trim();
                       final language = track.language?.trim();
