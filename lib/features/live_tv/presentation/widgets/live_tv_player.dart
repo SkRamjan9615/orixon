@@ -48,6 +48,8 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<bool>? _playingSubscription;
   Timer? _historyTimer;
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
 
   List<String> _urls = [];
   int _urlIndex = 0;
@@ -109,6 +111,9 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
 
   void _updateChannel(Channel? channel) {
     _generation++;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _reconnectAttempts = 0;
     _cancelHistoryTimer();
     _isActuallyPlaying = false;
     _historyReported = false;
@@ -175,9 +180,10 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
     _attemptFailed = false;
 
     if (mounted) {
+      final keepLastFrame = _hasOpened && _status == 'Reconnecting...';
       setState(() {
-        _hasOpened = false;
-        _status = 'Streaming...';
+        if (!keepLastFrame) _hasOpened = false;
+        _status = keepLastFrame ? 'Reconnecting...' : 'Streaming...';
         _errorMessage = null;
       });
     }
@@ -236,6 +242,21 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
         });
       }
       unawaited(_tryUrl(_urlIndex + 1, _generation));
+    } else if (_reconnectAttempts < 3) {
+      _reconnectAttempts++;
+      if (mounted) {
+        setState(() {
+          _status = 'Reconnecting...';
+        });
+      }
+      _reconnectTimer?.cancel();
+      _reconnectTimer = Timer(
+        Duration(seconds: _reconnectAttempts),
+        () {
+          if (_disposed || !mounted) return;
+          _retryCurrentChannel(startIndex: _urlIndex);
+        },
+      );
     } else if (mounted) {
       setState(() {
         _status = 'Stream unavailable';
@@ -254,6 +275,11 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
       });
     } else {
       _isActuallyPlaying = playing;
+    }
+    if (playing) {
+      _reconnectAttempts = 0;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
     }
     if (!playing) {
       _cancelHistoryTimer();
@@ -300,6 +326,7 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
     _disposed = true;
     _generation++;
     _cancelHistoryTimer();
+    _reconnectTimer?.cancel();
     _lightAnimController.dispose();
     _logSubscription?.cancel();
     _errorSubscription?.cancel();
@@ -530,7 +557,7 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
   @override
   Widget build(BuildContext context) {
     final canRetry = !_isOpening && !_hasOpened && _urls.isNotEmpty;
-    final showWaitingOverlay = !_isActuallyPlaying;
+    final showWaitingOverlay = !_hasOpened && !_isActuallyPlaying;
 
     return Container(
       width: double.infinity,
@@ -558,10 +585,53 @@ class _LiveTvPlayerState extends State<LiveTvPlayer>
               ),
             ),
 
-          // Animated Channel Logo Light Overlay while waiting for real video frames
+          // Animated Channel Logo Light Overlay while waiting for first video frames.
+          // During reconnects keep the previous video surface visible.
           if (showWaitingOverlay)
             Positioned.fill(
               child: _buildAnimatedChannelLogoWaitingOverlay(canRetry),
+            ),
+
+          if (_status == 'Reconnecting...')
+            Positioned(
+              top: 12,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.62),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white24),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: Color(0xFF20C6B7),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Reconnecting...',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
 
           if (_hasOpened && _urls.length > 1)
