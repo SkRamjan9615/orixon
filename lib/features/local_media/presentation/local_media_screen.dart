@@ -1,6 +1,7 @@
 import '../../file_hub/presentation/file_hub_screen.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' show Value;
@@ -156,6 +157,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   }
 
   Future<Uint8List?> _getCachedThumbnail(String filePath) {
+    if (!_usesAndroidMediaStore) return Future.value(null);
     return _thumbnailCache.putIfAbsent(
       filePath,
       () => ref
@@ -228,27 +230,38 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   _openPlayer(playlist, index);
                 },
               ),
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
-                title: const Text(
-                  'Delete Video',
-                  style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w900),
+              if (_usesAndroidMediaStore) ...[
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
+                  title: const Text(
+                    'Delete Video',
+                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w900),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _confirmDeleteVideo(video);
+                  },
                 ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _confirmDeleteVideo(video);
-                },
-              ),
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.drive_file_rename_outline_rounded, color: Colors.white70),
-                title: const Text('Rename Video', style: TextStyle(fontWeight: FontWeight.w700)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _promptRenameVideo(video);
-                },
-              ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.drive_file_rename_outline_rounded, color: Colors.white70),
+                  title: const Text('Rename Video', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _promptRenameVideo(video);
+                  },
+                ),
+              ] else
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.remove_circle_outline_rounded, color: Colors.white70),
+                  title: const Text('Remove from Library', style: TextStyle(fontWeight: FontWeight.w700)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _removeVideoFromLibrary(video);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.hub_rounded, color: Color(0xFF38BDF8)),
                 title: const Text(
@@ -278,11 +291,10 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   try {
-                    const ch = MethodChannel('com.example.orixon/system_tools');
-                    await ch.invokeMethod('shareFiles', {
-                      'paths': [video.filePath],
-                      'preferNearby': false,
-                    });
+                    await Share.shareXFiles(
+                      [XFile(video.filePath)],
+                      text: video.fileName,
+                    );
                   } catch (e) {
                     _showScanMessage('Share not available: $e', isError: true);
                   }
@@ -370,6 +382,18 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
       _showScanMessage('Renamed to $newName');
     } catch (e) {
       _showScanMessage('Could not rename: $e', isError: true);
+    }
+  }
+
+  Future<void> _removeVideoFromLibrary(MediaFile video) async {
+    try {
+      final db = ref.read(appDatabaseProvider);
+      await (db.delete(db.mediaFiles)..where((t) => t.id.equals(video.id))).go();
+      _thumbnailCache.remove(video.filePath);
+      ref.invalidate(localMediaFilesProvider);
+      _showScanMessage('Removed ${video.fileName} from your library. Original file was kept.');
+    } catch (error) {
+      _showScanMessage('Could not remove video from library: $error', isError: true);
     }
   }
 
