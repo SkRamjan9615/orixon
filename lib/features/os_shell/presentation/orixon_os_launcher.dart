@@ -576,9 +576,18 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                       child: child,
                     ),
                   ),
-                  child: KeyedSubtree(
-                    key: ValueKey<String?>(_subScreen),
-                    child: subChild,
+                  child: FocusTraversalGroup(
+                    policy: ReadingOrderTraversalPolicy(),
+                    child: Padding(
+                      padding: (_forceTvInterface ||
+                              MediaQuery.of(context).size.width >= 700)
+                          ? const EdgeInsets.all(24)
+                          : EdgeInsets.zero,
+                      child: KeyedSubtree(
+                        key: ValueKey<String?>(_subScreen),
+                        child: subChild,
+                      ),
+                    ),
                   ),
                 ),
                 if (_screensaverActive) _buildAmbientScreensaver(),
