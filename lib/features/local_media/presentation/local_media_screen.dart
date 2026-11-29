@@ -1,6 +1,7 @@
 import '../../file_hub/presentation/file_hub_screen.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' show Value;
 
@@ -30,10 +31,13 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   final String _searchQuery = '';
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
 
+  bool get _usesAndroidMediaStore =>
+      Platform.isAndroid || defaultTargetPlatform == TargetPlatform.android;
+
   @override
   void initState() {
     super.initState();
-    if (Platform.isAndroid) {
+    if (_usesAndroidMediaStore) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scanVideos();
       });
@@ -72,7 +76,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     setState(() => _isScanning = true);
 
     try {
-      if (!Platform.isAndroid) {
+      if (!_usesAndroidMediaStore) {
         // iOS and desktop platforms do not expose Android MediaStore. Let the
         // user explicitly choose accessible video files instead of invoking
         // an Android-only MethodChannel or requesting broad filesystem access.
@@ -510,7 +514,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 )
                               : const Icon(Icons.refresh_rounded, size: 17),
                           label: Text(
-                            _isScanning ? 'SCANNING...' : (Platform.isAndroid ? 'RESCAN' : 'ADD VIDEOS'),
+                            _isScanning ? 'SCANNING...' : (_usesAndroidMediaStore ? 'RESCAN' : 'ADD VIDEOS'),
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
@@ -581,7 +585,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                               ),
                               const SizedBox(height: 7),
                               Text(
-                                Platform.isAndroid
+                                _usesAndroidMediaStore
                                     ? 'Videos on this device will appear here after scanning.'
                                     : 'Choose video files with ADD VIDEOS to add them to your library.',
                                 textAlign: TextAlign.center,
