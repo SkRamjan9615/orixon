@@ -837,6 +837,23 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                         result.success(false)
                     }
                 }
+                "getWindowBrightness" -> {
+                    val brightnessPercent = try {
+                        val windowBrightness = window.attributes.screenBrightness
+                        val normalized = if (windowBrightness >= 0f) {
+                            windowBrightness.toDouble()
+                        } else {
+                            val systemValue = Settings.System.getInt(
+                                contentResolver,
+                                Settings.System.SCREEN_BRIGHTNESS,
+                                128
+                            )
+                            systemValue.toDouble() / 255.0
+                        }
+                        (normalized * 100.0).coerceIn(0.0, 100.0)
+                    } catch (_: Throwable) { 50.0 }
+                    result.success(brightnessPercent)
+                }
                 "setWindowBrightness" -> {
                     val b = (call.argument<Number>("brightness")?.toFloat() ?: -1.0f)
                     mainHandler.post {
