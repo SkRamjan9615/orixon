@@ -123,7 +123,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0A1324),
+      backgroundColor: const Color(0xFF080D18),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -236,7 +236,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   showDialog<void>(
                     context: context,
                     builder: (dCtx) => AlertDialog(
-                      backgroundColor: const Color(0xFF0D172A),
+                      backgroundColor: const Color(0xFF101A2A),
                       title: const Text('Video Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       content: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -272,7 +272,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     final newName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('Rename Video', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: TextField(
           controller: ctrl,
@@ -316,7 +316,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('Delete Video?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: Text('Delete "${video.fileName}" permanently?'),
         actions: [
@@ -915,12 +915,12 @@ class _OrixonBrandLogoPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..shader = const SweepGradient(
         colors: [
-          Color(0xFF0284C7),
+          Color(0xFF20C6B7),
           Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
-          Color(0xFF0284C7),
           Color(0xFF20C6B7),
-          Color(0xFF0284C7),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
         ],
       ).createShader(rect);
     canvas.drawArc(rect, 0, 6.283185, false, ringPaint);
