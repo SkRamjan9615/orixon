@@ -39,8 +39,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
-  static const _accent = Color(0xFF38BDF8);
-  static const _surface = Color(0xFF0C1526);
+  static const _accent = Color(0xFF20C6B7);
+  static const _surface = Color(0xFF101A2A);
 
   final List<(String, IconData)> _categories = const [
     ('Playlist Management', Icons.playlist_play_rounded),
