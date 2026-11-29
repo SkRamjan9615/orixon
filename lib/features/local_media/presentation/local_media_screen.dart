@@ -511,7 +511,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                                 )
                               : const Icon(Icons.refresh_rounded, size: 17),
                           label: Text(
-                            _isScanning ? 'SCANNING...' : 'RESCAN',
+                            _isScanning ? 'SCANNING...' : (Platform.isAndroid ? 'RESCAN' : 'ADD VIDEOS'),
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
@@ -582,7 +582,9 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                               ),
                               const SizedBox(height: 7),
                               const Text(
-                                'Videos on this device will appear here after scanning.',
+                                Platform.isAndroid
+                                    ? 'Videos on this device will appear here after scanning.'
+                                    : 'Choose video files with ADD VIDEOS to add them to your library.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: AppTheme.muted,
