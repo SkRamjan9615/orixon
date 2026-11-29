@@ -39,6 +39,18 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Use the runner-managed Android AAPT2
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The tracked AAPT2 override is only for the Termux/proot build host.
+          # GitHub's Linux runner must use the standard Maven AAPT2 artifact.
+          sed -i '/^android\\.aapt2FromMavenOverride=/d' android/gradle.properties
+          if grep -q '^android\\.aapt2FromMavenOverride=' android/gradle.properties; then
+            echo "AAPT2 override was not removed for CI" >&2
+            exit 1
+          fi
+
       - name: Build split-ABI release APKs
         run: >-
           flutter build apk --release --split-per-abi
