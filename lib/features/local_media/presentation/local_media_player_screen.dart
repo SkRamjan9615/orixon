@@ -346,6 +346,14 @@ class _LocalMediaPlayerScreenState
         'brightness': (panelBrightness / 100.0).clamp(0.02, 1.0),
       });
     } catch (_) {}
+
+    // Use libmpv's video brightness control for the 100–200% software range.
+    // Unlike a white overlay, this does not cover the whole video with a veil.
+    try {
+      final dynamic nativePlayer = _player.platform;
+      final lift = ((clamped - 100.0) / 100.0 * 30.0).clamp(0.0, 30.0);
+      await nativePlayer.setProperty('brightness', lift.toStringAsFixed(1));
+    } catch (_) {}
   }
 
   void _showHdrInfo() {
@@ -1300,23 +1308,7 @@ class _LocalMediaPlayerScreenState
                                 ),
                               )
                             : _isReady
-                                ? Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      Center(child: _buildVideoCanvas(currentFit.$2)),
-                                      if (_brightness > 100)
-                                        Positioned.fill(
-                                          child: IgnorePointer(
-                                            child: ColoredBox(
-                                              color: Colors.white.withValues(
-                                                alpha: ((_brightness - 100) / 100 * 0.28)
-                                                    .clamp(0.0, 0.28),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  )
+                                ? _buildVideoCanvas(currentFit.$2)
                                 : const CircularProgressIndicator(color: _accent),
                       ),
                     ),
