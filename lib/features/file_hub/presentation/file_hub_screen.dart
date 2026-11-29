@@ -1370,7 +1370,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               );
             }
             req.response.headers.set(
-              HttpHeaders.contentDispositionHeader,
+              'content-disposition',
               'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
             );
             req.response.headers.set('x-content-type-options', 'nosniff');
