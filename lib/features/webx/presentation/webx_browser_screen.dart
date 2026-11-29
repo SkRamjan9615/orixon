@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../local_media/presentation/local_media_player_screen.dart';
@@ -233,6 +234,30 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
     });
     if (Platform.isAndroid) {
       _webxChannel.invokeMethod('loadUrl', {'url': url});
+    } else {
+      unawaited(_openExternalPage(url));
+    }
+  }
+
+  Future<void> _openExternalPage(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || !uri.hasScheme) return;
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No browser app is available to open this link.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open the external browser: $error')),
+        );
+      }
     }
   }
 
@@ -1072,8 +1097,36 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                         onFocus: () => params.onFocusChanged(true),
                       )..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)..create(),
                     )
-                  else
-                    Center(child: Text('DuckDuckGo URL: $_currentUrl')),
+                  else if (!_activeTab.showHome)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.open_in_browser_rounded, size: 42, color: Colors.white54),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Continue in your browser',
+                              style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'The built-in WebX engine is currently available on Android. On this device, pages open securely in your default browser.',
+                              style: TextStyle(color: Colors.white60, fontSize: 13, height: 1.5),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 18),
+                            FilledButton.icon(
+                              onPressed: () => _openExternalPage(_currentUrl),
+                              icon: const Icon(Icons.launch_rounded),
+                              label: const Text('OPEN IN BROWSER'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
 
                   if (_activeTab.showHome) _buildDuckDuckGoHome(),
                 ],
