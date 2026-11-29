@@ -1420,7 +1420,7 @@ class _LocalMediaPlayerScreenState
                                         ),
                                       ),
                                     ),
-                                    if (!_isLocked) ...[
+                                    if (!_isLocked && MediaQuery.sizeOf(context).width >= 700) ...[
                                       _buildTopTransparentTextBtn(
                                         label: 'HDR Status',
                                         active: false,
@@ -1447,7 +1447,7 @@ class _LocalMediaPlayerScreenState
                                         color: _isLocked ? _accent : Colors.white,
                                       ),
                                     ),
-                                    if (!_isLocked) ...[
+                                    if (!_isLocked && MediaQuery.sizeOf(context).width >= 700) ...[
                                       IconButton(
                                         tooltip: 'Audio tracks',
                                         onPressed: _isReady ? _showAudioTrackSheet : null,
@@ -1473,14 +1473,45 @@ class _LocalMediaPlayerScreenState
                                         ),
                                       ),
                                     ],
-                                    IconButton(
-                                      tooltip: 'Picture-in-Picture (PiP)',
-                                      onPressed: _isReady ? _triggerPipMode : null,
-                                      icon: const Icon(
-                                        Icons.picture_in_picture_alt_rounded,
-                                        color: Colors.white,
+                                    if (MediaQuery.sizeOf(context).width >= 700)
+                                      IconButton(
+                                        tooltip: 'Picture-in-Picture (PiP)',
+                                        onPressed: _isReady ? _triggerPipMode : null,
+                                        icon: const Icon(
+                                          Icons.picture_in_picture_alt_rounded,
+                                          color: Colors.white,
+                                        ),
                                       ),
-                                    ),
+                                    if (!_isLocked && MediaQuery.sizeOf(context).width < 700)
+                                      PopupMenuButton<String>(
+                                        tooltip: 'More playback options',
+                                        icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+                                        color: const Color(0xFF101A2A),
+                                        onSelected: (action) {
+                                          switch (action) {
+                                            case 'hdr':
+                                              _showHdrInfo();
+                                            case 'vr':
+                                              _cycleVrMode();
+                                            case 'audio':
+                                              if (_isReady) _showAudioTrackSheet();
+                                            case 'subtitles':
+                                              if (_isReady) _showSubtitleTrackSheet();
+                                            case 'fit':
+                                              if (_isReady) _cycleAspectRatio();
+                                            case 'pip':
+                                              if (_isReady) _triggerPipMode();
+                                          }
+                                        },
+                                        itemBuilder: (context) => const [
+                                          PopupMenuItem(value: 'hdr', child: Text('HDR status')),
+                                          PopupMenuItem(value: 'vr', child: Text('VR preview')),
+                                          PopupMenuItem(value: 'audio', child: Text('Audio tracks')),
+                                          PopupMenuItem(value: 'subtitles', child: Text('Subtitles')),
+                                          PopupMenuItem(value: 'fit', child: Text('Aspect ratio')),
+                                          PopupMenuItem(value: 'pip', child: Text('Picture-in-Picture')),
+                                        ],
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1619,6 +1650,9 @@ class _LocalMediaPlayerScreenState
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Previous video',
                                                 onPressed: _hasPreviousVideo && !_isSwitching
                                                     ? () => _changeVideo(_currentIndex - 1)
@@ -1627,6 +1661,9 @@ class _LocalMediaPlayerScreenState
                                                 color: Colors.white,
                                               ),
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Rewind 10 seconds',
                                                 onPressed: _isReady && !_isSwitching
                                                     ? () => _seekRelative(const Duration(seconds: -10))
@@ -1637,12 +1674,10 @@ class _LocalMediaPlayerScreenState
                                               const SizedBox(width: 8),
                                               IconButton(
                                                 style: IconButton.styleFrom(
-                                                  backgroundColor: Colors.white.withValues(alpha: 0.12),
-                                                  foregroundColor: Colors.white,
-                                                  side: BorderSide(
-                                                    color: _accent.withValues(alpha: 0.65),
-                                                    width: 1.2,
-                                                  ),
+                                                  fixedSize: const Size(46, 46),
+                                                  backgroundColor: _accent,
+                                                  foregroundColor: const Color(0xFF080D18),
+                                                  shape: const CircleBorder(),
                                                 ),
                                                 onPressed: _isReady && !_isSwitching
                                                     ? _togglePlayback
@@ -1656,6 +1691,9 @@ class _LocalMediaPlayerScreenState
                                               ),
                                               const SizedBox(width: 8),
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Forward 10 seconds',
                                                 onPressed: _isReady && !_isSwitching
                                                     ? () => _seekRelative(const Duration(seconds: 10))
@@ -1664,6 +1702,9 @@ class _LocalMediaPlayerScreenState
                                                 color: Colors.white,
                                               ),
                                               IconButton(
+                                                visualDensity: VisualDensity.compact,
+                                                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                                                padding: EdgeInsets.zero,
                                                 tooltip: 'Next video',
                                                 onPressed: _hasNextVideo && !_isSwitching
                                                     ? () => _changeVideo(_currentIndex + 1)
