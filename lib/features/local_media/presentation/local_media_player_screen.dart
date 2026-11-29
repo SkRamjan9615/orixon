@@ -101,7 +101,7 @@ class _LocalMediaPlayerScreenState
   // Do not simulate HDR with a color matrix: that can distort SDR and HDR alike.
   // VR projection is not yet spherical; label the existing 2D effects honestly.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['VR Preview', 'Motion View (2D)', 'Stereo Preview (2D)'];
+  static const List<String> _vrLabels = ['VR Off', 'Motion View (2D)', 'Stereo Preview (2D)'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
@@ -1498,7 +1498,7 @@ class _LocalMediaPlayerScreenState
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
-                                        label: _vrMode == 0 ? 'VR Preview' : _vrLabels[_vrMode],
+                                        label: _vrLabels[_vrMode],
                                         active: _vrMode != 0,
                                         onTap: _cycleVrMode,
                                       ),
