@@ -724,7 +724,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
       final saveDir = Directory(Platform.isAndroid ? '/storage/emulated/0/Download' : '${Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? Directory.current.path}/Downloads');
       if (!saveDir.existsSync()) saveDir.createSync(recursive: true);
       final savePath = p.join(saveDir.path, name);
-      final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
+      final client = HttpClient();
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', 'Orixon/1.0');
       final resp = await req.close();
