@@ -119,6 +119,14 @@ class _LocalMediaPlayerScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Give the video the full display area; the player draws its own controls.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.black,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ));
 
     final playlist = widget.playlist;
     _currentIndex = playlist == null || playlist.isEmpty
@@ -532,7 +540,9 @@ class _LocalMediaPlayerScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
+    if (state == AppLifecycleState.resumed) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else if (state == AppLifecycleState.paused) {
       if (_pipModeSetting == 'Disabled' && _isPlaying) {
         _player.pause();
       }
@@ -1112,7 +1122,8 @@ class _LocalMediaPlayerScreenState
 
   @override
   void dispose() {
-    // Restore system-managed brightness when leaving the player screen.
+    // Restore system UI and system-managed brightness when leaving the player.
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _sysChannel.invokeMethod('setWindowBrightness', {'brightness': -1.0}).catchError((_) {});
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
     _hideControlsTimer?.cancel();
