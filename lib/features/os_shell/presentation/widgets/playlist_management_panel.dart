@@ -348,9 +348,27 @@ class _PlaylistManagementPanelState
               border: Border.all(color: Colors.white10),
             ),
             child: const Center(
-              child: Text(
-                'No IPTV Playlists Configured. Tap "+ ADD PLAYLIST" above.',
-                style: TextStyle(color: AppTheme.muted, fontSize: 12.5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.playlist_add_rounded, color: _accent, size: 30),
+                  SizedBox(height: 10),
+                  Text(
+                    'No IPTV Playlists Configured',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: 5),
+                  Text(
+                    'Add a playlist to start watching Live TV.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                  ),
+                ],
               ),
             ),
           );

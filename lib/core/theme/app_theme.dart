@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  static const background = Color(0xFF070B14);
-  static const surface = Color(0xFF0E1729);
-  static const surfaceLight = Color(0xFF17243A);
-  static const accent = Color(0xFF38BDF8);
+  static const background = Color(0xFF080D18);
+  static const surface = Color(0xFF101A2A);
+  static const surfaceLight = Color(0xFF1A293B);
+  static const accent = Color(0xFF20C6B7);
   static const muted = Color(0xFFCBD5E1);
 
   static ThemeData get dark {
@@ -18,7 +18,7 @@ class AppTheme {
       highlightColor: accent.withValues(alpha: 0.16),
       colorScheme: const ColorScheme.dark(
         primary: accent,
-        secondary: Color(0xFF7DD3FC),
+        secondary: Color(0xFFD6AE58),
         surface: surface,
       ),
       fontFamily: 'Roboto',
@@ -33,7 +33,7 @@ class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.07)),
         ),
       ),
       dialogTheme: DialogThemeData(

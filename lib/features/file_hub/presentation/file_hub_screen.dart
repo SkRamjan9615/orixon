@@ -27,14 +27,14 @@ class FileHubScreen extends StatefulWidget {
 }
 
 enum _FileSection {
-  explorer('Internal Storage', Icons.folder_open_rounded, Color(0xFF38BDF8)),
+  explorer('Internal Storage', Icons.folder_open_rounded, Color(0xFF20C6B7)),
   downloads('Downloads', Icons.download_rounded, Color(0xFF34D399)),
   videos('Videos & Movies', Icons.movie_creation_outlined, Color(0xFFD552FF)),
   audio('Audio & Music', Icons.headphones_rounded, Color(0xFFF59E0B)),
   images('Pictures & Art', Icons.image_outlined, Color(0xFFEC4899)),
   apks('Apps (APK)', Icons.android_rounded, Color(0xFF10B981)),
   archives('ZIP & Playlists', Icons.folder_zip_outlined, Color(0xFF60A5FA)),
-  shareHub('Universal Share Hub', Icons.hub_rounded, Color(0xFF38BDF8));
+  shareHub('Universal Share Hub', Icons.hub_rounded, Color(0xFF20C6B7));
 
   const _FileSection(this.title, this.icon, this.color);
   final String title;
@@ -67,8 +67,8 @@ class _LanPeer {
 class _FileHubScreenState extends State<FileHubScreen> {
   static const MethodChannel _sysChannel = MethodChannel('com.example.orixon/system_tools');
   static const Color _bg = Colors.transparent;
-  static const Color _surface = Color(0xFF0C1526);
-  static const Color _cyan = Color(0xFF38BDF8);
+  static const Color _surface = Color(0xFF101A2A);
+  static const Color _cyan = Color(0xFF20C6B7);
   static const Color _gold = Color(0xFFF59E0B);
 
   _FileSection _activeSection = _FileSection.explorer;
@@ -870,14 +870,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0A1426),
+        backgroundColor: const Color(0xFF080D18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF38BDF8)),
+          side: const BorderSide(color: Color(0xFF20C6B7)),
         ),
         title: const Row(
           children: [
-            Icon(Icons.public_rounded, color: Color(0xFF38BDF8)),
+            Icon(Icons.public_rounded, color: Color(0xFF20C6B7)),
             SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -893,10 +893,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
             ListTile(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: Color(0xFF38BDF8)),
+                side: const BorderSide(color: Color(0xFF20C6B7)),
               ),
-              tileColor: const Color(0xFF38BDF8).withValues(alpha: 0.12),
-              leading: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF38BDF8), size: 26),
+              tileColor: const Color(0xFF20C6B7).withValues(alpha: 0.12),
+              leading: const Icon(Icons.cloud_upload_rounded, color: Color(0xFF20C6B7), size: 26),
               title: const Text(
                 'Send File (Create Share Code & Link)',
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
@@ -999,14 +999,14 @@ class _FileHubScreenState extends State<FileHubScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0A1426),
+        backgroundColor: const Color(0xFF080D18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF38BDF8)),
+          side: const BorderSide(color: Color(0xFF20C6B7)),
         ),
         title: const Row(
           children: [
-            Icon(Icons.check_circle_rounded, color: Color(0xFF38BDF8)),
+            Icon(Icons.check_circle_rounded, color: Color(0xFF20C6B7)),
             SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -1024,9 +1024,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
               decoration: BoxDecoration(
-                color: const Color(0xFF38BDF8).withValues(alpha: 0.14),
+                color: const Color(0xFF20C6B7).withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF38BDF8)),
+                border: Border.all(color: const Color(0xFF20C6B7)),
               ),
               child: Column(
                 children: [
@@ -1064,7 +1064,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               child: SelectableText(
                 completedShareUrl,
                 style: const TextStyle(
-                  color: Color(0xFF38BDF8),
+                  color: Color(0xFF20C6B7),
                   fontWeight: FontWeight.w800,
                   fontSize: 12.5,
                 ),
@@ -1088,10 +1088,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
     final rawInput = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0A1426),
+        backgroundColor: const Color(0xFF080D18),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Color(0xFF38BDF8)),
+          side: const BorderSide(color: Color(0xFF20C6B7)),
         ),
         title: const Text(
           'Receive File (Enter Secure Code or Link)',
@@ -1619,7 +1619,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               title: 'Cloud Relay (Send & Receive)',
               subtitle: 'Uploads to an external hosting service. Anyone with the link/token may download; do not share confidential files.',
               badge: files.isEmpty ? 'TAP TO PICK FILE' : 'READY (${files.length})',
-              color: const Color(0xFF38BDF8),
+              color: const Color(0xFF20C6B7),
               active: true,
               onTap: () => _shareViaGlobalCloudLink(files),
             ),
@@ -1671,7 +1671,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
               title: 'Hotspot Settings',
               subtitle: 'Open Android hotspot and Wi-Fi sharing controls',
               badge: 'DEVICE SETTINGS',
-              color: const Color(0xFF38BDF8),
+              color: const Color(0xFF20C6B7),
               active: false,
               onTap: _openHotspotSettings,
             ),

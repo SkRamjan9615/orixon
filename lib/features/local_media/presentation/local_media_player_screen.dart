@@ -33,7 +33,7 @@ class LocalMediaPlayerScreen extends ConsumerStatefulWidget {
 class _LocalMediaPlayerScreenState
     extends ConsumerState<LocalMediaPlayerScreen> with WidgetsBindingObserver {
   String _pipModeSetting = 'Picture-in-Picture';
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
 
@@ -151,6 +151,7 @@ class _LocalMediaPlayerScreenState
     // preference. Forced SPDIF passthrough is not safe across phone speakers,
     // Bluetooth devices, HDMI receivers, and older Android decoders.
     _initDeviceVolumeSync();
+    _initDeviceBrightnessSync();
     _loadPlayerUserSettings();
     unawaited(_detectMotionSensors());
 
@@ -254,7 +255,7 @@ class _LocalMediaPlayerScreenState
       _subtitleColor = subCol == 'Yellow'
           ? const Color(0xFFFACC15)
           : (subCol == 'Cyan'
-              ? const Color(0xFF38BDF8)
+              ? const Color(0xFF20C6B7)
               : (subCol == 'Green' ? const Color(0xFF4ADE80) : Colors.white));
 
       final sleepStr = map['Display & Interface::Sleep timer'] ?? 'Disabled';
@@ -287,9 +288,18 @@ class _LocalMediaPlayerScreenState
 
   Future<void> _initDeviceVolumeSync() async {
     try {
-      final devVol = await _sysChannel.invokeMethod<int>('getDeviceVolumePercent');
+      final devVol = await _sysChannel.invokeMethod<num>('getDeviceVolumePercent');
       if (devVol != null && mounted) {
         setState(() => _volume = devVol.toDouble().clamp(0.0, 100.0));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _initDeviceBrightnessSync() async {
+    try {
+      final value = await _sysChannel.invokeMethod<num>('getWindowBrightness');
+      if (value != null && mounted) {
+        setState(() => _brightness = value.toDouble().clamp(0.0, 100.0));
       }
     } catch (_) {}
   }
@@ -308,16 +318,18 @@ class _LocalMediaPlayerScreenState
     });
 
     try {
+      final dynamic nativePlayer = _player.platform;
       if (clamped <= 100.0) {
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': clamped.round(),
         });
-        await _player.setVolume(100.0);
+        await nativePlayer.setProperty('volume', '100');
       } else {
         await _sysChannel.invokeMethod('setDeviceVolumePercent', {
           'percent': 100,
         });
-        await _player.setVolume(clamped);
+        await nativePlayer.setProperty('volume-max', '200');
+        await nativePlayer.setProperty('volume', clamped.toStringAsFixed(1));
       }
     } catch (_) {
       await _player.setVolume(clamped.clamp(0.0, 100.0));
@@ -325,7 +337,10 @@ class _LocalMediaPlayerScreenState
   }
 
   Future<void> _applyBrightnessTotal(double newBri) async {
+    // 0–100% controls Android window brightness; 100–200% uses MPV's
+    // video-only brightness property, without a white overlay or HDR filter.
     final clamped = newBri.clamp(0.0, 200.0);
+    final panelBrightness = clamped.clamp(0.0, 100.0);
     setState(() {
       _brightness = clamped;
       _activeSideIndicator = 'brightness';
@@ -338,9 +353,87 @@ class _LocalMediaPlayerScreenState
 
     try {
       await _sysChannel.invokeMethod('setWindowBrightness', {
-        'brightness': (clamped / 200.0).clamp(0.02, 1.0),
+        'brightness': (panelBrightness / 100.0).clamp(0.02, 1.0),
       });
     } catch (_) {}
+
+    try {
+      final dynamic nativePlayer = _player.platform;
+      final lift = ((clamped - 100.0) / 100.0 * 30.0).clamp(0.0, 30.0);
+      await nativePlayer.setProperty('brightness', lift.toStringAsFixed(1));
+    } catch (_) {}
+  }
+
+  Future<Map<String, Object?>> _readHdrStatus() async {
+    var displayHdrSupported = false;
+    var hdrTypes = <int>[];
+    var transfer = 'unavailable';
+    try {
+      final info = await _sysChannel.invokeMethod<Map<Object?, Object?>>(
+        'getHdrDisplayCapabilities',
+      );
+      displayHdrSupported = info?['supported'] == true;
+      hdrTypes = (info?['types'] as List<dynamic>? ?? const [])
+          .whereType<num>()
+          .map((value) => value.toInt())
+          .toList(growable: false);
+    } catch (_) {}
+
+    try {
+      final dynamic nativePlayer = _player.platform;
+      transfer = (await nativePlayer.getProperty('video-params/gamma'))
+          .toString()
+          .toLowerCase();
+    } catch (_) {}
+
+    final sourceHdr = transfer.contains('pq') || transfer.contains('hlg');
+    return {
+      'displaySupported': displayHdrSupported,
+      'hdrTypes': hdrTypes,
+      'transfer': transfer,
+      'sourceHdr': sourceHdr,
+    };
+  }
+
+  void _showHdrInfo() {
+    _revealControlsAndResetTimer();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF101A2A),
+        title: const Text('HDR Status', style: TextStyle(color: Colors.white)),
+        content: FutureBuilder<Map<String, Object?>>(
+          future: _readHdrStatus(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return const SizedBox(
+                height: 54,
+                child: Center(child: CircularProgressIndicator(color: _accent)),
+              );
+            }
+            final status = snapshot.data!;
+            final displaySupported = status['displaySupported'] == true;
+            final sourceHdr = status['sourceHdr'] == true;
+            final transfer = status['transfer'];
+            final types = (status['hdrTypes'] as List<int>).join(', ');
+            return Text(
+              'Display HDR support: ${displaySupported ? 'Detected' : 'Not detected'}'
+              '\nHDR display types: ${types.isEmpty ? 'None reported' : types}'
+              '\nVideo transfer metadata: $transfer'
+              '\nHDR source detected: ${sourceHdr ? 'Yes' : 'Not detected'}'
+              '\n\nActual HDR output still depends on decoder and Android video-surface passthrough. This status does not claim HDR playback is active.',
+              style: const TextStyle(color: Colors.white70),
+            );
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _cyclePictureMode() {
@@ -1387,6 +1480,12 @@ class _LocalMediaPlayerScreenState
                                             : _viewLabels[_vrMode],
                                         active: _vrMode != 0,
                                         onTap: _cycleVrMode,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      _buildTopTransparentTextBtn(
+                                        label: 'HDR Status',
+                                        active: false,
+                                        onTap: _showHdrInfo,
                                       ),
                                       const SizedBox(width: 4),
                                     ],

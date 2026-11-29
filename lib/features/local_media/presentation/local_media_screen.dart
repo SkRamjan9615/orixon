@@ -26,7 +26,7 @@ class LocalMediaScreen extends ConsumerStatefulWidget {
 class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   bool _isScanning = false;
   bool _isListView = false;
-  int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Continue Watching
+  int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Recently Played
   String _sortMode = 'Recently Played';
   final Set<int> _selectedVideoIds = {};
   final String _searchQuery = '';
@@ -184,7 +184,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0A1324),
+      backgroundColor: const Color(0xFF080D18),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -221,7 +221,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
               const Divider(height: 1, color: Colors.white12),
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF38BDF8)),
+                leading: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF20C6B7)),
                 title: const Text('Play Video', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -261,7 +261,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   },
                 ),
               ListTile(
-                leading: const Icon(Icons.hub_rounded, color: Color(0xFF38BDF8)),
+                leading: const Icon(Icons.hub_rounded, color: Color(0xFF20C6B7)),
                 title: const Text(
                   'Share via Orixon Share Hub',
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
@@ -332,7 +332,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   showDialog<void>(
                     context: context,
                     builder: (dCtx) => AlertDialog(
-                      backgroundColor: const Color(0xFF0D172A),
+                      backgroundColor: const Color(0xFF101A2A),
                       title: const Text('Video Details', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                       content: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -368,7 +368,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     final newName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('Rename Video', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: TextField(
           controller: ctrl,
@@ -424,7 +424,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('Delete Video?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         content: Text('Delete "${video.fileName}" permanently?'),
         actions: [
@@ -581,13 +581,13 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                   children: [
                     _buildFilterChip('All Videos', 0),
                     const SizedBox(width: 8),
-                    _buildFilterChip('Continue Watching', 1),
+                    _buildFilterChip('Recently Played', 1),
                     const Spacer(),
                     PopupMenuButton<String>(
                       tooltip: 'Sort videos',
                       initialValue: _sortMode,
                       onSelected: (value) => setState(() => _sortMode = value),
-                      color: const Color(0xFF0D172A),
+                      color: const Color(0xFF101A2A),
                       icon: const Icon(Icons.sort_rounded, color: AppTheme.accent),
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'Recently Played', child: Text('Recently Played')),
@@ -1084,12 +1084,12 @@ class _OrixonBrandLogoPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..shader = const SweepGradient(
         colors: [
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
-          Color(0xFF0284C7),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
         ],
       ).createShader(rect);
     canvas.drawArc(rect, 0, 6.283185, false, ringPaint);

@@ -964,15 +964,14 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     result.success(true)
                 }
                 "getDeviceVolumePercent" -> {
-                    var pct = 75.0
-                    try {
+                    val pct = try {
                         val am = applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         if (am != null) {
                             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                             val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                            pct = (curVol.toDouble() / maxVol.toDouble()) * 100.0
-                        }
-                    } catch (_: Throwable) {}
+                            (curVol.toDouble() / maxVol.toDouble()) * 100.0
+                        } else null
+                    } catch (_: Throwable) { null }
                     result.success(pct)
                 }
                 "setDeviceVolumePercent" -> {
@@ -1008,6 +1007,32 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                     } catch (e: Exception) {
                         result.success(false)
                     }
+                }
+                "getHdrDisplayCapabilities" -> {
+                    val hdrInfo = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            val caps = window.decorView.display?.hdrCapabilities
+                            mapOf(
+                                "supported" to (caps?.supportedHdrTypes?.isNotEmpty() == true),
+                                "types" to (caps?.supportedHdrTypes?.toList() ?: emptyList<Int>()),
+                                "desiredMaxLuminance" to (caps?.desiredMaxLuminance ?: 0.0f),
+                                "desiredMaxAverageLuminance" to (caps?.desiredMaxAverageLuminance ?: 0.0f),
+                                "desiredMinLuminance" to (caps?.desiredMinLuminance ?: 0.0f)
+                            )
+                        } else {
+                            mapOf("supported" to false, "types" to emptyList<Int>())
+                        }
+                    } catch (_: Throwable) {
+                        mapOf("supported" to false, "types" to emptyList<Int>())
+                    }
+                    result.success(hdrInfo)
+                }
+                "getWindowBrightness" -> {
+                    val brightness = try {
+                        val value = window.attributes.screenBrightness
+                        if (value >= 0f) (value * 100.0f).toDouble() else 100.0
+                    } catch (_: Throwable) { 100.0 }
+                    result.success(brightness)
                 }
                 "setWindowBrightness" -> {
                     val b = (call.argument<Number>("brightness")?.toFloat() ?: -1.0f)
