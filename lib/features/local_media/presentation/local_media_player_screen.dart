@@ -68,6 +68,7 @@ class _LocalMediaPlayerScreenState
 
   int _lastSavedPositionMs = -1;
   bool _hasSuccessfulLoad = false;
+  DateTime? _lastNativeMediaSessionUpdateAt;
 
   bool _showControls = true;
   bool _isDraggingSlider = false;
@@ -173,7 +174,7 @@ class _LocalMediaPlayerScreenState
     _durationSubscription = _player.stream.duration.listen((duration) {
       if (!mounted) return;
       setState(() => _duration = duration);
-      _updateNativeMediaSession();
+      _updateNativeMediaSession(force: true);
     });
 
     _playingSubscription = _player.stream.playing.listen((playing) {
@@ -187,7 +188,7 @@ class _LocalMediaPlayerScreenState
         _hideControlsTimer?.cancel();
         setState(() => _showControls = true);
       }
-      _updateNativeMediaSession();
+      _updateNativeMediaSession(force: true);
     });
 
     _mediaChannel.setMethodCallHandler((call) async {
@@ -235,8 +236,16 @@ class _LocalMediaPlayerScreenState
     });
   }
 
-  void _updateNativeMediaSession() {
+  void _updateNativeMediaSession({bool force = false}) {
     if (!mounted) return;
+    final now = DateTime.now();
+    final lastUpdate = _lastNativeMediaSessionUpdateAt;
+    if (!force &&
+        lastUpdate != null &&
+        now.difference(lastUpdate) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastNativeMediaSessionUpdateAt = now;
     unawaited(
       _mediaChannel.invokeMethod('updateMediaSession', {
         'title': _currentVideo.fileName,
@@ -509,14 +518,14 @@ class _LocalMediaPlayerScreenState
     try {
       _sysChannel.invokeMethod('startVrGyro');
     } catch (_) {}
-    _vrGyroTimer = Timer.periodic(const Duration(milliseconds: 16), (_) async {
+    _vrGyroTimer = Timer.periodic(const Duration(milliseconds: 33), (_) async {
       if (!mounted || _vrMode == 0) return;
       try {
         final res = await _sysChannel.invokeMethod<Map<Object?, Object?>>('getVrGyroAngles');
         if (res != null && mounted) {
           final yaw = (res['yaw'] as num?)?.toDouble() ?? 0.0;
           final pitch = (res['pitch'] as num?)?.toDouble() ?? 0.0;
-          if ((yaw - _gyroYaw).abs() > 0.002 || (pitch - _gyroPitch).abs() > 0.002) {
+          if ((yaw - _gyroYaw).abs() > 0.005 || (pitch - _gyroPitch).abs() > 0.005) {
             setState(() {
               _gyroYaw = yaw;
               _gyroPitch = pitch;
