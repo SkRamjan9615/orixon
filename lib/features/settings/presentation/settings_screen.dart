@@ -342,7 +342,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     const currentVersion = '1.1.2';
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 10)
+        ..connectionTimeout = const Duration(seconds: 10);
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
@@ -372,7 +372,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _showToast('Checking for updates...');
     try {
       final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 12)
+        ..connectionTimeout = const Duration(seconds: 12);
       final req = await client.getUrl(
         Uri.parse('https://api.github.com/repos/SkRamjan9615/orixon/releases/latest'),
       );
