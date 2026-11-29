@@ -356,16 +356,69 @@ class _LocalMediaPlayerScreenState
     } catch (_) {}
   }
 
+  Future<Map<String, Object?>> _readHdrStatus() async {
+    var displayHdrSupported = false;
+    var hdrTypes = <int>[];
+    var transfer = 'unavailable';
+    try {
+      final info = await _sysChannel.invokeMethod<Map<Object?, Object?>>(
+        'getHdrDisplayCapabilities',
+      );
+      displayHdrSupported = info?['supported'] == true;
+      hdrTypes = (info?['types'] as List<dynamic>? ?? const [])
+          .whereType<num>()
+          .map((value) => value.toInt())
+          .toList(growable: false);
+    } catch (_) {}
+
+    try {
+      final dynamic nativePlayer = _player.platform;
+      transfer = (await nativePlayer.getProperty('video-params/gamma'))
+          .toString()
+          .toLowerCase();
+    } catch (_) {}
+
+    final sourceHdr = transfer.contains('pq') || transfer.contains('hlg');
+    return {
+      'displaySupported': displayHdrSupported,
+      'hdrTypes': hdrTypes,
+      'transfer': transfer,
+      'sourceHdr': sourceHdr,
+    };
+  }
+
   void _showHdrInfo() {
     _revealControlsAndResetTimer();
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF0D172A),
+        backgroundColor: const Color(0xFF101A2A),
         title: const Text('HDR Status', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          'HDR output is not yet verified. True HDR requires HDR video metadata, a compatible decoder and video surface, and an HDR-capable display. ORIXON does not fake HDR with colour filters. Automatic device capability detection and HDR output validation are still pending.',
-          style: TextStyle(color: Colors.white70),
+        content: FutureBuilder<Map<String, Object?>>(
+          future: _readHdrStatus(),
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return const SizedBox(
+                height: 54,
+                child: Center(
+                  child: CircularProgressIndicator(color: _accent),
+                ),
+              );
+            }
+            final status = snapshot.data!;
+            final displaySupported = status['displaySupported'] == true;
+            final sourceHdr = status['sourceHdr'] == true;
+            final transfer = status['transfer'];
+            final types = (status['hdrTypes'] as List<int>).join(', ');
+            return Text(
+              'Display HDR support: ${displaySupported ? 'Detected' : 'Not detected'}'
+              '\nHDR display types: ${types.isEmpty ? 'None reported' : types}'
+              '\nVideo transfer metadata: $transfer'
+              '\nHDR source detected: ${sourceHdr ? 'Yes' : 'Not detected'}'
+              '\n\nActual HDR output still depends on decoder and Android video-surface passthrough. This status does not claim HDR playback is active.',
+              style: const TextStyle(color: Colors.white70),
+            );
+          },
         ),
         actions: [
           TextButton(
