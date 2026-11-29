@@ -45,7 +45,7 @@ class OrixonOsLauncher extends ConsumerStatefulWidget {
 }
 
 class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   int _navIndex = 0;
   bool _showAllRecentChannels = false;
   final Map<String, bool> _moduleEnabled = {
@@ -78,111 +78,97 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   String _networkType = 'offline';
   bool _screensaverActive = false;
   bool _showStartupIntro = true;
-  double _introProgress = 0.0;
-  Timer? _introTimer;
+  late AnimationController _introController;
 
   void _startOrixonIntro() {
     if (!widget.enablePlayback) {
       _showStartupIntro = false;
       return;
     }
-    const totalMs = 2200;
-    const stepMs = 16;
-    var elapsed = 0;
-    _introTimer = Timer.periodic(const Duration(milliseconds: stepMs), (t) {
-      elapsed += stepMs;
-      if (!mounted) {
-        t.cancel();
-        return;
-      }
-      if (elapsed >= totalMs) {
-        t.cancel();
-        setState(() {
-          _introProgress = 1.0;
-          _showStartupIntro = false;
-        });
-      } else {
-        setState(() => _introProgress = elapsed / totalMs);
-      }
+    _introController.forward().whenComplete(() {
+      if (mounted) setState(() => _showStartupIntro = false);
     });
   }
 
   
   Widget _buildOrixonStartupOverlay() {
-    // 0.0 -> 0.45: Ribbon 'O' spins & scales in from 0.4 to 1.0
-    // 0.45 -> 0.75: 'ORIXON' wordmark glows & expands letter-spacing
-    // 0.75 -> 1.0: ORIXON-style zoom-through (scale 1.0 -> 9.0) & fade out!
-    final p = _introProgress.clamp(0.0, 1.0);
-    final isZoomPhase = p > 0.74;
-    final zoomT = isZoomPhase ? ((p - 0.74) / 0.26).clamp(0.0, 1.0) : 0.0;
-    final entryT = (p / 0.45).clamp(0.0, 1.0);
-    final easeEntry = 1.0 - math.pow(1.0 - entryT, 3).toDouble();
-
-    final oScale = isZoomPhase
-        ? 1.0 + (zoomT * zoomT) * 11.0
-        : 0.35 + 0.65 * easeEntry;
-    final bgOpacity = isZoomPhase ? (1.0 - zoomT).clamp(0.0, 1.0) : 1.0;
-    final textOpacity = p < 0.30
-        ? 0.0
-        : isZoomPhase
-        ? (1.0 - zoomT * 2.0).clamp(0.0, 1.0)
-        : ((p - 0.30) / 0.30).clamp(0.0, 1.0);
-
     return Positioned.fill(
       child: IgnorePointer(
-        child: Opacity(
-          opacity: bgOpacity,
-          child: Container(
-            color: const Color(0xFF020409),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Transform.scale(
-                    scale: oScale,
-                    child: Transform.rotate(
-                      angle: (1.0 - easeEntry) * -1.4,
-                      child: Container(
-                        width: 128,
-                        height: 128,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF20C6B7).withValues(alpha: 0.38 * easeEntry),
-                              blurRadius: 42,
-                              spreadRadius: 6,
+        child: AnimatedBuilder(
+          animation: _introController,
+          builder: (context, child) {
+            final p = _introController.value.clamp(0.0, 1.0);
+            final isZoomPhase = p > 0.74;
+            final zoomT = isZoomPhase ? ((p - 0.74) / 0.26).clamp(0.0, 1.0) : 0.0;
+            final entryT = (p / 0.45).clamp(0.0, 1.0);
+            final easeEntry = 1.0 - math.pow(1.0 - entryT, 3).toDouble();
+
+            final oScale = isZoomPhase
+                ? 1.0 + (zoomT * zoomT) * 11.0
+                : 0.35 + 0.65 * easeEntry;
+            final bgOpacity = isZoomPhase ? (1.0 - zoomT).clamp(0.0, 1.0) : 1.0;
+            final textOpacity = p < 0.30
+                ? 0.0
+                : isZoomPhase
+                    ? (1.0 - zoomT * 2.0).clamp(0.0, 1.0)
+                    : ((p - 0.30) / 0.30).clamp(0.0, 1.0);
+
+            return Opacity(
+              opacity: bgOpacity,
+              child: Container(
+                color: const Color(0xFF020409),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Transform.scale(
+                        scale: oScale,
+                        child: Transform.rotate(
+                          angle: (1.0 - easeEntry) * -1.4,
+                          child: Container(
+                            width: 128,
+                            height: 128,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF20C6B7).withValues(alpha: 0.38 * easeEntry),
+                                  blurRadius: 42,
+                                  spreadRadius: 6,
+                                ),
+                              ],
                             ),
-                          ],
+                            child: CustomPaint(painter: _LogoPainter()),
+                          ),
                         ),
-                        child: CustomPaint(painter: _LogoPainter()),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Opacity(
-                    opacity: textOpacity,
-                    child: Text(
-                      'ORIXON',
-                      style: TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 4.0 + 6.0 * easeEntry,
-                        color: Colors.white,
-                        shadows: const [
-                          Shadow(color: Color(0xFF20C6B7), blurRadius: 22),
-                        ],
+                      const SizedBox(height: 28),
+                      Opacity(
+                        opacity: textOpacity,
+                        child: Text(
+                          'ORIXON',
+                          style: TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 4.0 + 6.0 * easeEntry,
+                            color: Colors.white,
+                            shadows: const [
+                              Shadow(color: Color(0xFF20C6B7), blurRadius: 22),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
+
   String _homeWallpaperTheme = 'Orixon Default';
   String _homeCustomPhotoPath = '';
 
@@ -231,6 +217,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     super.initState();
     _refreshNetworkStatus();
     _loadWorkspaceSettings();
+    _introController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
     _startOrixonIntro();
     _syncTvInterfaceSetting();
     _networkTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -260,7 +250,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
 
   @override
   void dispose() {
-    _introTimer?.cancel();
+    _introController.dispose();
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
     _clockTimer.cancel();
@@ -413,7 +403,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
       setState(() => _screensaverActive = false);
     }
     _syncInactivityTimer();
-    _loadAmbientAndLocaleSettings();
   }
 
     @override
