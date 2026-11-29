@@ -328,7 +328,8 @@ class _LocalMediaPlayerScreenState
   }
 
   Future<void> _applyBrightnessTotal(double newBri) async {
-    final clamped = newBri.clamp(0.0, 200.0);
+    // Android window brightness is a 0.0–1.0 value; expose it as 0–100%.
+    final clamped = newBri.clamp(0.0, 100.0);
     setState(() {
       _brightness = clamped;
       _activeSideIndicator = 'brightness';
@@ -341,7 +342,7 @@ class _LocalMediaPlayerScreenState
 
     try {
       await _sysChannel.invokeMethod('setWindowBrightness', {
-        'brightness': (clamped / 200.0).clamp(0.02, 1.0),
+        'brightness': (clamped / 100.0).clamp(0.02, 1.0),
       });
     } catch (_) {}
   }
@@ -632,7 +633,7 @@ class _LocalMediaPlayerScreenState
   Future<void> _toggleMute() async {
     _revealControlsAndResetTimer();
     setState(() => _isMuted = !_isMuted);
-    await _player.setVolume(_isMuted ? 0.0 : (_volume > 100.0 ? _volume : 100.0));
+    await _player.setVolume(_isMuted ? 0.0 : _volume.clamp(0.0, 200.0));
   }
 
   void _showAudioTrackSheet() {
@@ -678,13 +679,20 @@ class _LocalMediaPlayerScreenState
                     itemBuilder: (_, idx) {
                       final track = audioTracks[idx];
                       final isSelected = track == activeAudio;
-                      final label = [
-                        if (track.title != null && track.title!.isNotEmpty)
-                          track.title!,
-                        if (track.language != null && track.language!.isNotEmpty)
-                          track.language!.toUpperCase(),
-                        'Track ${idx + 1} (${track.id})',
-                      ].join(' • ');
+                      final title = track.title?.trim();
+                      final language = track.language?.trim();
+                      final label = title != null && title.isNotEmpty
+                          ? title
+                          : (language != null && language.isNotEmpty
+                              ? language.toUpperCase()
+                              : 'Audio track ${idx + 1}');
+                      final detail = title != null &&
+                              title.isNotEmpty &&
+                              language != null &&
+                              language.isNotEmpty &&
+                              title.toLowerCase() != language.toLowerCase()
+                          ? language.toUpperCase()
+                          : null;
 
                       return ListTile(
                         dense: true,
@@ -702,6 +710,12 @@ class _LocalMediaPlayerScreenState
                                 isSelected ? FontWeight.w800 : FontWeight.w500,
                           ),
                         ),
+                        subtitle: detail == null
+                            ? null
+                            : Text(
+                                detail,
+                                style: const TextStyle(color: Colors.white60, fontSize: 11),
+                              ),
                         onTap: () {
                           _player.setAudioTrack(track);
                           Navigator.pop(sheetCtx);
@@ -956,9 +970,10 @@ class _LocalMediaPlayerScreenState
     required bool isLeftPosition,
     required IconData icon,
     required double value,
+    required double maxValue,
     required Color color,
   }) {
-    final ratio = (value / 200.0).clamp(0.0, 1.0);
+    final ratio = (value / maxValue).clamp(0.0, 1.0);
     return Positioned(
       left: isLeftPosition ? 24 : null,
       right: isLeftPosition ? null : 24,
@@ -1231,7 +1246,7 @@ class _LocalMediaPlayerScreenState
                           final offsetMs = ((totalDx / size.width) * rangeMs).round();
                           _updateLiveSeekPreview(_panStartPosMs + offsetMs);
                         } else if (_panMode == 'brightness') {
-                          final deltaPct = (-details.delta.dy / (size.height * 0.65)) * 200.0;
+                          final deltaPct = (-details.delta.dy / (size.height * 0.65)) * 100.0;
                           _applyBrightnessTotal(_brightness + deltaPct);
                         } else if (_panMode == 'volume') {
                           final deltaPct = (-details.delta.dy / (size.height * 0.65)) * 200.0;
@@ -1315,6 +1330,7 @@ class _LocalMediaPlayerScreenState
                             ? Icons.graphic_eq_rounded
                             : (_volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded),
                         value: _sideIndicatorValue,
+                        maxValue: 200.0,
                         color: _volume > 100 ? const Color(0xFFF59E0B) : _accent,
                       ),
                     if (_activeSideIndicator == 'brightness')
@@ -1322,6 +1338,7 @@ class _LocalMediaPlayerScreenState
                         isLeftPosition: false,
                         icon: Icons.wb_sunny_rounded,
                         value: _sideIndicatorValue,
+                        maxValue: 100.0,
                         color: _accent,
                       ),
 
