@@ -824,11 +824,11 @@ class _LocalMediaPlayerScreenState
 
   Future<void> _pickExternalSubtitle(BuildContext sheetContext) async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: const ['srt', 'ass', 'vtt'],
       );
-      final path = result?.files.single.path;
+      final path = result.isNotEmpty ? result.first.path : null;
       if (path == null || path.isEmpty) return;
       await _player.setSubtitleTrack(SubtitleTrack.uri(path));
       if (mounted && sheetContext.mounted) Navigator.pop(sheetContext);
