@@ -91,26 +91,26 @@ class _LocalMediaPlayerScreenState
   String? _activeSideIndicator;
   double _sideIndicatorValue = 100.0;
 
-  // Colour presets: display filters only; these are not HDR output modes.
-  int _hdrMode = 0;
-  static const List<String> _hdrLabels = ['Color', 'Vivid', 'Cinema'];
+  // Picture presets are SDR display filters; they never claim HDR output.
+  int _pictureMode = 0;
+  static const List<String> _pictureLabels = ['Natural', 'Vivid', 'Cinema'];
 
-  // View modes: gyro-assisted flat view and side-by-side; not spherical 360 playback.
+  // Viewing modes available in this renderer; none claims spherical 360 playback.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['View', 'Gyro View', 'Side-by-Side'];
+  static const List<String> _viewLabels = ['Flat', 'Gyro Pan', '3D SBS'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
   double _gyroPitch = 0.0;
 
-  static const List<double> _hdr10VividMatrix = [
+  static const List<double> _vividPictureMatrix = [
     1.22, -0.08, -0.04, 0, -8,
     -0.04, 1.18, -0.04, 0, -8,
     -0.04, -0.08, 1.26, 0, -8,
     0, 0, 0, 1, 0,
   ];
 
-  static const List<double> _hdrCinemaMatrix = [
+  static const List<double> _cinemaPictureMatrix = [
     1.16, -0.04, -0.02, 0, -5,
     -0.02, 1.12, -0.02, 0, -5,
     -0.04, -0.06, 1.08, 0, -5,
@@ -343,17 +343,17 @@ class _LocalMediaPlayerScreenState
     } catch (_) {}
   }
 
-  void _cycleHdrMode() {
+  void _cyclePictureMode() {
     _revealControlsAndResetTimer();
     setState(() {
-      _hdrMode = (_hdrMode + 1) % _hdrLabels.length;
+      _pictureMode = (_pictureMode + 1) % _pictureLabels.length;
     });
   }
 
   void _cycleVrMode() {
     _revealControlsAndResetTimer();
     setState(() {
-      _vrMode = (_vrMode + 1) % _vrLabels.length;
+      _vrMode = (_vrMode + 1) % _viewLabels.length;
       if (_vrMode == 0) {
         _vrYaw = 0.0;
         _vrPitch = 0.0;
@@ -827,14 +827,14 @@ class _LocalMediaPlayerScreenState
         ),
       ),
     );
-    if (_hdrMode == 1) {
+    if (_pictureMode == 1) {
       surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdr10VividMatrix),
+        colorFilter: const ColorFilter.matrix(_vividPictureMatrix),
         child: surface,
       );
-    } else if (_hdrMode == 2) {
+    } else if (_pictureMode == 2) {
       surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdrCinemaMatrix),
+        colorFilter: const ColorFilter.matrix(_cinemaPictureMatrix),
         child: surface,
       );
     }
@@ -925,7 +925,7 @@ class _LocalMediaPlayerScreenState
     );
   }
 
-  // Transparent text button in the Top Bar for HDR and VR only
+  // Compact picture and viewing controls in the player top bar.
   Widget _buildTopTransparentTextBtn({
     required String label,
     required bool active,
@@ -1080,8 +1080,8 @@ class _LocalMediaPlayerScreenState
         const SingleActivator(LogicalKeyboardKey.keyM): () {
           if (!_isLocked) _toggleMute();
         },
-        const SingleActivator(LogicalKeyboardKey.keyH): () {
-          if (!_isLocked) _cycleHdrMode();
+        const SingleActivator(LogicalKeyboardKey.keyP): () {
+          if (!_isLocked) _cyclePictureMode();
         },
         const SingleActivator(LogicalKeyboardKey.keyV): () {
           if (!_isLocked) _cycleVrMode();
@@ -1376,13 +1376,13 @@ class _LocalMediaPlayerScreenState
                                     ),
                                     if (!_isLocked) ...[
                                       _buildTopTransparentTextBtn(
-                                        label: _hdrLabels[_hdrMode],
-                                        active: _hdrMode != 0,
-                                        onTap: _cycleHdrMode,
+                                        label: _pictureLabels[_pictureMode],
+                                        active: _pictureMode != 0,
+                                        onTap: _cyclePictureMode,
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
-                                        label: _vrLabels[_vrMode],
+                                        label: _viewLabels[_vrMode],
                                         active: _vrMode != 0,
                                         onTap: _cycleVrMode,
                                       ),
