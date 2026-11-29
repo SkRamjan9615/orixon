@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' show Value;
 
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
@@ -156,12 +157,27 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
 
   Future<Uint8List?> _getCachedThumbnail(String filePath) {
     if (!_usesAndroidMediaStore) return Future.value(null);
-    return _thumbnailCache.putIfAbsent(
-      filePath,
-      () => ref
+    return _thumbnailCache.putIfAbsent(filePath, () async {
+      final temporary = await getTemporaryDirectory();
+      final directory = Directory('${temporary.path}/orixon_thumbnails');
+      await directory.create(recursive: true);
+      final key = filePath.hashCode.toUnsigned(32).toRadixString(16);
+      final cachedFile = File('${directory.path}/$key.jpg');
+      if (await cachedFile.exists()) {
+        try {
+          return await cachedFile.readAsBytes();
+        } catch (_) {}
+      }
+      final bytes = await ref
           .read(androidMediaStoreScannerProvider)
-          .getVideoThumbnail(filePath, maxWidth: 512, maxHeight: 288),
-    );
+          .getVideoThumbnail(filePath, maxWidth: 512, maxHeight: 288);
+      if (bytes != null) {
+        try {
+          await cachedFile.writeAsBytes(bytes, flush: false);
+        } catch (_) {}
+      }
+      return bytes;
+    });
   }
 
   String _formatPosition(int ms) {

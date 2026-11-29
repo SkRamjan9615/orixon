@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../os_shell/presentation/widgets/playlist_management_panel.dart';
@@ -201,6 +202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Setting('Share Hub module', icon: Icons.qr_code_rounded),
       _Setting('WebX module', icon: Icons.public_rounded),
       _Setting('Double-Back to Exit', icon: Icons.exit_to_app_rounded),
+      _Setting('Storage & Cache', isAction: true, icon: Icons.storage_rounded),
       _Setting(
         'Network caching value',
         options: [
@@ -700,6 +702,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (title == 'Clear media database') {
       await widget.database.delete(widget.database.mediaFiles).go();
       _showToast('Media Hub database cleared');
+      return;
+    }
+
+    if (title == 'Storage & Cache') {
+      await _showStorageCacheManager();
       return;
     }
 
@@ -1396,9 +1403,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           _buildActiveThemeBackdrop(),
           SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator(color: _accent))
-            : LayoutBuilder(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+              child: TextField(
+                controller: _settingsSearchController,
+                readOnly: true,
+                onTap: _openSettingsSearch,
+                decoration: InputDecoration(
+                  hintText: 'Quick Find across all settings...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: const Icon(Icons.keyboard_return_rounded),
+                  filled: true,
+                  fillColor: _surface.withValues(alpha: 0.85),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator(color: _accent))
+                  : LayoutBuilder(
                 builder: (context, constraints) {
                   final isCompact = constraints.maxWidth < 640;
                   if (isCompact) {
@@ -1432,8 +1462,111 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   );
                 },
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<int> _directoryBytes(Directory directory) async {
+    if (!await directory.exists()) return 0;
+    var total = 0;
+    try {
+      await for (final entity in directory.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          try { total += await entity.length(); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  Future<Map<String, int>> _readCacheUsage() async {
+    final temporary = await getTemporaryDirectory();
+    final thumbnails = await _directoryBytes(
+      Directory('${temporary.path}/orixon_thumbnails'),
+    );
+    var webx = 0;
+    try {
+      webx = await _sysChannel.invokeMethod<int>('getWebXCacheBytes') ?? 0;
+    } catch (_) {}
+    return {'thumbnails': thumbnails, 'webx': webx};
+  }
+
+  Future<void> _showStorageCacheManager() async {
+    var usage = _readCacheUsage();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF080D18),
+          title: const Text('Storage & Cache'),
+          content: SizedBox(
+            width: 380,
+            child: FutureBuilder<Map<String, int>>(
+              future: usage,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const SizedBox(
+                    height: 90,
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final values = snapshot.data ?? const {'thumbnails': 0, 'webx': 0};
+                String mb(int bytes) => '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.image_outlined, color: _accent),
+                      title: const Text('Thumbnail cache'),
+                      trailing: Text(mb(values['thumbnails'] ?? 0)),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.language_rounded, color: _accent),
+                      title: const Text('WebX cache'),
+                      trailing: Text(mb(values['webx'] ?? 0)),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Cache files are temporary and can be rebuilt when needed.',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => setDialogState(() => usage = _readCacheUsage()),
+              child: const Text('REFRESH'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('CLOSE'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final temporary = await getTemporaryDirectory();
+                final thumbnails = Directory('${temporary.path}/orixon_thumbnails');
+                if (await thumbnails.exists()) {
+                  try { await thumbnails.delete(recursive: true); } catch (_) {}
+                }
+                try {
+                  await _sysChannel.invokeMethod('clearWebXCache');
+                } catch (_) {}
+                if (dialogContext.mounted) {
+                  setDialogState(() => usage = _readCacheUsage());
+                }
+              },
+              child: const Text('CLEAR CACHE'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1445,12 +1578,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
+          final normalized = query.toLowerCase();
           final matches = _settings.entries.expand((entry) {
             return entry.value
                 .where((setting) =>
-                    setting.title.toLowerCase().contains(query.toLowerCase()))
+                    setting.title.toLowerCase().contains(normalized))
                 .map((setting) => (section: entry.key, setting: setting));
           }).toList(growable: false);
+          final categoryMatches = _categories
+              .where((category) =>
+                  category.$1.toLowerCase().contains(normalized) &&
+                  !_settings.containsKey(category.$1))
+              .toList(growable: false);
           return AlertDialog(
             backgroundColor: const Color(0xFF080D18),
             title: const Text('Find a Setting'),
@@ -1470,7 +1609,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 10),
                   Expanded(
-                    child: matches.isEmpty
+                    child: matches.isEmpty && categoryMatches.isEmpty
                         ? const Center(
                             child: Text(
                               'No matching settings',
@@ -1478,8 +1617,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           )
                         : ListView.builder(
-                            itemCount: matches.length,
+                            itemCount: matches.length + categoryMatches.length,
                             itemBuilder: (_, index) {
+                              if (index >= matches.length) {
+                                final category = categoryMatches[index - matches.length];
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(category.$1),
+                                  subtitle: const Text('Category'),
+                                  onTap: () {
+                                    final categoryIndex = _categories.indexWhere(
+                                      (item) => item.$1 == category.$1,
+                                    );
+                                    if (categoryIndex >= 0) {
+                                      setState(() => _selected = categoryIndex);
+                                    }
+                                    Navigator.of(dialogContext).pop();
+                                  },
+                                );
+                              }
                               final match = matches[index];
                               return ListTile(
                                 dense: true,

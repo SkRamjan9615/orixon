@@ -541,6 +541,17 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         } catch (_: Throwable) {}
     }
 
+    private fun webXCacheDirectory(): File =
+        File(applicationInfo.dataDir, "app_webview/Default/Cache")
+
+    private fun directorySize(directory: File): Long {
+        if (!directory.exists()) return 0L
+        if (directory.isFile) return directory.length()
+        return directory.listFiles()?.sumOf { child ->
+            if (child.isDirectory) directorySize(child) else child.length()
+        } ?: 0L
+    }
+
     private fun scanMediaFile(call: MethodCall, result: MethodChannel.Result) {
         val path = call.argument<String>("path")
         if (path.isNullOrBlank()) {
@@ -1129,6 +1140,16 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
         MethodChannel(messenger, SYS_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "getWebXCacheBytes" -> result.success(webXCacheDirectory().let { directorySize(it) })
+                "clearWebXCache" -> {
+                    try {
+                        WebxViewHolder.activeWebView?.clearCache()
+                        webXCacheDirectory().deleteRecursively()
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                }
                 "hasMotionSensors" -> result.success(hasMotionSensors())
                 "startVrGyro" -> {
                     startVrGyroTracking()
