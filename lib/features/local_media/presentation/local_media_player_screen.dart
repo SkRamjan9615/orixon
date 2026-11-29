@@ -95,9 +95,10 @@ class _LocalMediaPlayerScreenState
   int _pictureMode = 0;
   static const List<String> _pictureLabels = ['Natural', 'Vivid', 'Cinema'];
 
-  // Viewing modes available in this renderer; none claims spherical 360 playback.
+  // These are display modes, not spherical 360-degree VR.
   int _vrMode = 0;
-  static const List<String> _viewLabels = ['Flat', 'Gyro Pan', 'Dual View'];
+  static const List<String> _viewLabels = ['Flat', 'Motion Pan', 'Split View'];
+  bool _hasMotionSensors = false;
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
@@ -146,9 +147,12 @@ class _LocalMediaPlayerScreenState
     );
     _videoController = VideoController(_player);
 
-    _configureDolbyAndAudioPassthrough();
+    // Keep libmpv's default audio routing and the user's hardware-decoding
+    // preference. Forced SPDIF passthrough is not safe across phone speakers,
+    // Bluetooth devices, HDMI receivers, and older Android decoders.
     _initDeviceVolumeSync();
     _loadPlayerUserSettings();
+    unawaited(_detectMotionSensors());
 
     _positionSubscription = _player.stream.position.listen((position) {
       if (!mounted) return;
@@ -271,18 +275,14 @@ class _LocalMediaPlayerScreenState
     } catch (_) {}
   }
 
-  Future<void> _configureDolbyAndAudioPassthrough() async {
+  Future<void> _detectMotionSensors() async {
     try {
-      final dynamic nativePlayer = _player.platform;
-      await nativePlayer.setProperty('hwdec', 'auto-safe');
-      await nativePlayer.setProperty('volume-max', '200');
-      await nativePlayer.setProperty('audio-channels', 'auto-safe');
-      await nativePlayer.setProperty(
-        'audio-spdif',
-        'ac3,eac3,truehd,dts,dts-hd,mlp',
-      );
-      await nativePlayer.setProperty('ad-lavc-downmix', 'no');
-    } catch (_) {}
+      final available = await _sysChannel.invokeMethod<bool>('hasMotionSensors') ?? false;
+      if (!mounted) return;
+      setState(() => _hasMotionSensors = available);
+    } catch (_) {
+      if (mounted) setState(() => _hasMotionSensors = false);
+    }
   }
 
   Future<void> _initDeviceVolumeSync() async {
@@ -366,7 +366,7 @@ class _LocalMediaPlayerScreenState
 
   void _syncVrGyroSensor() {
     _vrGyroTimer?.cancel();
-    if (_vrMode == 0) {
+    if (_vrMode == 0 || !_hasMotionSensors) {
       try {
         _sysChannel.invokeMethod('stopVrGyro');
       } catch (_) {}
@@ -1382,7 +1382,9 @@ class _LocalMediaPlayerScreenState
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
-                                        label: _viewLabels[_vrMode],
+                                        label: _vrMode == 1 && !_hasMotionSensors
+                                            ? 'Touch Pan'
+                                            : _viewLabels[_vrMode],
                                         active: _vrMode != 0,
                                         onTap: _cycleVrMode,
                                       ),
