@@ -2917,7 +2917,7 @@ class _RealTimeUniversalSearchBodyState
                             tileColor: const Color(0xFFDE5833).withValues(alpha: 0.12),
                             leading: const Icon(Icons.shield_rounded, color: Color(0xFFDE5833), size: 20),
                             title: Text(
-                              'Search DuckDuckGo for "$_query"',
+                              'Search the web for "$_query"',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 13,
