@@ -97,7 +97,7 @@ class _LocalMediaPlayerScreenState
 
   // Viewing modes available in this renderer; none claims spherical 360 playback.
   int _vrMode = 0;
-  static const List<String> _viewLabels = ['Flat', 'Gyro Pan', '3D SBS'];
+  static const List<String> _viewLabels = ['Flat', 'Gyro Pan', 'Dual View'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
