@@ -160,7 +160,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
               const Divider(height: 1, color: Colors.white12),
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF38BDF8)),
+                leading: const Icon(Icons.play_circle_fill_rounded, color: Color(0xFF20C6B7)),
                 title: const Text('Play Video', style: TextStyle(fontWeight: FontWeight.w700)),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -189,7 +189,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.hub_rounded, color: Color(0xFF38BDF8)),
+                leading: const Icon(Icons.hub_rounded, color: Color(0xFF20C6B7)),
                 title: const Text(
                   'Share via Orixon Share Hub',
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
@@ -916,10 +916,10 @@ class _OrixonBrandLogoPainter extends CustomPainter {
       ..shader = const SweepGradient(
         colors: [
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
           Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0284C7),
         ],
       ).createShader(rect);
