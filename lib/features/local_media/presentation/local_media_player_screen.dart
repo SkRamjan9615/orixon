@@ -97,31 +97,15 @@ class _LocalMediaPlayerScreenState
   String? _activeSideIndicator;
   double _sideIndicatorValue = 100.0;
 
-  // HDR mode: 0 = Off, 1 = HDR10 Vivid, 2 = Cinema Warm HDR
-  int _hdrMode = 0;
-  static const List<String> _hdrLabels = ['HDR', 'HDR10', 'HDR+'];
-
-  // VR mode: 0 = Off, 1 = VR 360 Sphere, 2 = VR 3D Headset (Side-by-Side)
+  // HDR output is handled by the decoder, Android video surface and display.
+  // Do not simulate HDR with a color matrix: that can distort SDR and HDR alike.
+  // VR projection is not yet spherical; label the existing 2D effects honestly.
   int _vrMode = 0;
-  static const List<String> _vrLabels = ['VR', 'VR 360°', '3D Headset'];
+  static const List<String> _vrLabels = ['VR Off', 'Motion View', 'SBS Preview'];
   double _vrYaw = 0.0;
   double _vrPitch = 0.0;
   double _gyroYaw = 0.0;
   double _gyroPitch = 0.0;
-
-  static const List<double> _hdr10VividMatrix = [
-    1.22, -0.08, -0.04, 0, -8,
-    -0.04, 1.18, -0.04, 0, -8,
-    -0.04, -0.08, 1.26, 0, -8,
-    0, 0, 0, 1, 0,
-  ];
-
-  static const List<double> _hdrCinemaMatrix = [
-    1.16, -0.04, -0.02, 0, -5,
-    -0.02, 1.12, -0.02, 0, -5,
-    -0.04, -0.06, 1.08, 0, -5,
-    0, 0, 0, 1, 0,
-  ];
 
   static const List<(String, BoxFit)> _fitModes = [
     ('Fit', BoxFit.contain),
@@ -347,11 +331,25 @@ class _LocalMediaPlayerScreenState
     } catch (_) {}
   }
 
-  void _cycleHdrMode() {
+  void _showHdrInfo() {
     _revealControlsAndResetTimer();
-    setState(() {
-      _hdrMode = (_hdrMode + 1) % _hdrLabels.length;
-    });
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF0D172A),
+        title: const Text('HDR Auto', style: TextStyle(color: Colors.white)),
+        content: const Text(
+          'ORIXON does not apply artificial HDR filters. HDR output depends on the video source, decoder, Android version and display. Automatic HDR capability detection and device validation are still in development.',
+          style: TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _cycleVrMode() {
@@ -841,17 +839,6 @@ class _LocalMediaPlayerScreenState
         ),
       ),
     );
-    if (_hdrMode == 1) {
-      surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdr10VividMatrix),
-        child: surface,
-      );
-    } else if (_hdrMode == 2) {
-      surface = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_hdrCinemaMatrix),
-        child: surface,
-      );
-    }
     return surface;
   }
 
@@ -1395,9 +1382,9 @@ class _LocalMediaPlayerScreenState
                                     ),
                                     if (!_isLocked) ...[
                                       _buildTopTransparentTextBtn(
-                                        label: _hdrLabels[_hdrMode],
-                                        active: _hdrMode != 0,
-                                        onTap: _cycleHdrMode,
+                                        label: 'HDR Auto',
+                                        active: false,
+                                        onTap: _showHdrInfo,
                                       ),
                                       const SizedBox(width: 4),
                                       _buildTopTransparentTextBtn(
