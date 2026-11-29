@@ -288,6 +288,41 @@ class _FileHubScreenState extends State<FileHubScreen> {
     if (!Directory(_currentPath).existsSync()) _currentPath = _volumes.first.path;
   }
 
+  Future<void> _chooseAccessibleFolder() async {
+    try {
+      final selectedPath = await FilePicker.getDirectoryPath(
+        dialogTitle: 'Choose a folder for ORIXON File Hub',
+        initialDirectory: Directory(_currentPath).existsSync()
+            ? _currentPath
+            : Directory.current.path,
+      );
+      if (selectedPath == null || !mounted) return;
+      final selectedDirectory = Directory(selectedPath);
+      if (!await selectedDirectory.exists()) {
+        _showSnack('The selected folder is no longer available.');
+        return;
+      }
+      setState(() {
+        _currentPath = selectedDirectory.path;
+        _volumes = [
+          _StorageVolumeInfo(
+            name: p.basename(selectedDirectory.path).isEmpty
+                ? selectedDirectory.path
+                : p.basename(selectedDirectory.path),
+            path: selectedDirectory.path,
+            totalBytes: 0,
+            freeBytes: 0,
+          ),
+        ];
+        _activeSection = _FileSection.explorer;
+        _selectedPaths.clear();
+      });
+      await _loadEntries();
+    } catch (error) {
+      _showSnack('Could not open the selected folder: $error');
+    }
+  }
+
   Future<void> _requestFullStoragePermission() async {
     if (!Platform.isAndroid) return;
     try {
@@ -1767,6 +1802,12 @@ class _FileHubScreenState extends State<FileHubScreen> {
                         }
                       },
                       icon: const Icon(Icons.arrow_upward_rounded, size: 18, color: _cyan),
+                    ),
+                  if (_activeSection == _FileSection.explorer && !Platform.isAndroid)
+                    IconButton(
+                      tooltip: 'Choose Folder',
+                      onPressed: _chooseAccessibleFolder,
+                      icon: const Icon(Icons.folder_open_rounded, size: 19, color: _cyan),
                     ),
                   Expanded(
                     child: SizedBox(
