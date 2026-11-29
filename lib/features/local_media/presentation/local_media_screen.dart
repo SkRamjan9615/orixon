@@ -92,10 +92,11 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
           if (!await file.exists()) continue;
           final stat = await file.stat();
           if (stat.type != FileSystemEntityType.file) continue;
-          final folderName = file.parent.path
+          final parentParts = file.parent.path
               .split(Platform.pathSeparator)
               .where((part) => part.isNotEmpty)
-              .lastOrNull ?? '';
+              .toList(growable: false);
+          final folderName = parentParts.isEmpty ? '' : parentParts.last;
           await repository.upsertScannedFile(
             filePath: path,
             fileName: selected.name,
