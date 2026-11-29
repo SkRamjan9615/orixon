@@ -241,7 +241,7 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
 
   Future<void> _openExternalPage(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl);
-    if (uri == null || !uri.hasScheme) return;
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
     try {
       final opened = await launchUrl(
         uri,
@@ -312,8 +312,10 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: _ddgBar,
         title: const Text('Burn Everything?'),
-        content: const Text(
-          'Close all tabs and clear WebX cookies, cache, history and website storage on this device?',
+        content: Text(
+          Platform.isAndroid
+              ? 'Close all tabs and clear WebX cookies, cache, history and website storage on this device?'
+              : 'Close all WebX tabs on this device? Data stored by your external browser will not be changed.',
         ),
         actions: [
           TextButton(
@@ -351,7 +353,13 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('WebX browsing data cleared')),
+          SnackBar(
+            content: Text(
+              Platform.isAndroid
+                  ? 'WebX browsing data cleared'
+                  : 'All WebX tabs closed. External browser data was not changed.',
+            ),
+          ),
         );
       }
     } catch (error) {
@@ -951,18 +959,20 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                           () => Navigator.of(context).maybePop(),
                       size: 28,
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Previous webpage',
-                      onPressed: () => _webxChannel.invokeMethod('goBack'),
-                      icon: const Icon(Icons.chevron_left_rounded, size: 20, color: Colors.white70),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Forward',
-                      onPressed: () => _webxChannel.invokeMethod('goForward'),
-                      icon: const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Colors.white70),
-                    ),
+                    if (Platform.isAndroid) ...[
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Previous webpage',
+                        onPressed: () => _webxChannel.invokeMethod('goBack'),
+                        icon: const Icon(Icons.chevron_left_rounded, size: 20, color: Colors.white70),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Forward',
+                        onPressed: () => _webxChannel.invokeMethod('goForward'),
+                        icon: const Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Colors.white70),
+                      ),
+                    ],
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: '$_searchEngine Home',
@@ -1001,12 +1011,13 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                                 ),
                               ),
                             ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              onPressed: () => _webxChannel.invokeMethod('reload'),
-                              icon: const Icon(Icons.refresh_rounded, size: 16, color: _ddgOrange),
-                            ),
+                            if (Platform.isAndroid)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                onPressed: () => _webxChannel.invokeMethod('reload'),
+                                icon: const Icon(Icons.refresh_rounded, size: 16, color: _ddgOrange),
+                              ),
                             const SizedBox(width: 4),
                           ],
                         ),
@@ -1031,41 +1042,43 @@ class _WebxBrowserScreenState extends State<WebxBrowserScreen> {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Burn Everything',
+                      tooltip: Platform.isAndroid ? 'Burn Everything' : 'Close all tabs',
                       onPressed: _burnEverything,
                       icon: const Icon(Icons.local_fire_department_rounded, size: 18, color: Colors.redAccent),
                     ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Page tools',
-                      color: _ddgBar,
-                      onSelected: _runWebAction,
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'desktop',
-                          child: Text(_desktopMode ? 'Mobile Site' : 'Desktop Site'),
-                        ),
-                        PopupMenuItem(
-                          value: 'dark',
-                          child: Text(_forceDarkPage ? 'Disable Force Dark' : 'Force Dark Page'),
-                        ),
-                        PopupMenuItem(
-                          value: 'reader',
-                          child: Text(_readerMode ? 'Exit Reader Mode' : 'Reader Mode'),
-                        ),
-                        const PopupMenuItem(value: 'copy', child: Text('Copy Link')),
-                      ],
-                      icon: const Icon(Icons.more_vert_rounded, size: 19, color: Colors.white70),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'Downloads',
-                      onPressed: _openDownloadsSheet,
-                      icon: Badge(
-                        isLabelVisible: _downloads.isNotEmpty,
-                        label: Text('${_downloads.length}'),
-                        child: const Icon(Icons.download_rounded, size: 18, color: Colors.white70),
+                    if (Platform.isAndroid) ...[
+                      PopupMenuButton<String>(
+                        tooltip: 'Page tools',
+                        color: _ddgBar,
+                        onSelected: _runWebAction,
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'desktop',
+                            child: Text(_desktopMode ? 'Mobile Site' : 'Desktop Site'),
+                          ),
+                          PopupMenuItem(
+                            value: 'dark',
+                            child: Text(_forceDarkPage ? 'Disable Force Dark' : 'Force Dark Page'),
+                          ),
+                          PopupMenuItem(
+                            value: 'reader',
+                            child: Text(_readerMode ? 'Exit Reader Mode' : 'Reader Mode'),
+                          ),
+                          const PopupMenuItem(value: 'copy', child: Text('Copy Link')),
+                        ],
+                        icon: const Icon(Icons.more_vert_rounded, size: 19, color: Colors.white70),
                       ),
-                    ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Downloads',
+                        onPressed: _openDownloadsSheet,
+                        icon: Badge(
+                          isLabelVisible: _downloads.isNotEmpty,
+                          label: Text('${_downloads.length}'),
+                          child: const Icon(Icons.download_rounded, size: 18, color: Colors.white70),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
