@@ -216,6 +216,9 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   late Timer _clockTimer;
   late Timer _networkTimer;
   Timer? _inactivityTimer;
+  Timer? _screensaverShiftTimer;
+  int _screensaverShiftStep = 0;
+  Offset _screensaverClockOffset = Offset.zero;
   static const MethodChannel _networkChannel = MethodChannel(
     'com.example.orixon/local_media',
   );
@@ -237,6 +240,18 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
+    // Move the ambient clock subtly every minute to reduce OLED static-pixel wear.
+    _screensaverShiftTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!mounted || !_screensaverActive) return;
+      setState(() {
+        _screensaverShiftStep = (_screensaverShiftStep + 1) % 8;
+        final angle = _screensaverShiftStep * math.pi / 4;
+        _screensaverClockOffset = Offset(
+          math.cos(angle) * 12,
+          math.sin(angle) * 9,
+        );
+      });
+    });
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
@@ -250,6 +265,7 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
     _inactivityTimer = null;
     _clockTimer.cancel();
     _networkTimer.cancel();
+    _screensaverShiftTimer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _pulseCtrl.dispose();
@@ -1992,25 +2008,31 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                           child: CustomPaint(painter: _LogoPainter()),
                         ),
                         const SizedBox(height: 16),
-                        Text(
-                          _fmtTime(_now),
-                          style: const TextStyle(
-                            fontSize: 64,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 2,
-                            color: Colors.white,
-                            decoration: TextDecoration.none,
+                        Transform.translate(
+                          offset: _screensaverClockOffset,
+                          child: Text(
+                            _fmtTime(_now),
+                            style: const TextStyle(
+                              fontSize: 64,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 2,
+                              color: Colors.white,
+                              decoration: TextDecoration.none,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          _fmtDate(_now),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF20C6B7),
-                            letterSpacing: 1.4,
-                            decoration: TextDecoration.none,
+                        Transform.translate(
+                          offset: _screensaverClockOffset,
+                          child: Text(
+                            _fmtDate(_now),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF20C6B7),
+                              letterSpacing: 1.4,
+                              decoration: TextDecoration.none,
+                            ),
                           ),
                         ),
                       ],
