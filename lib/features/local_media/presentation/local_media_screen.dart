@@ -22,7 +22,7 @@ class LocalMediaScreen extends ConsumerStatefulWidget {
 class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
   bool _isScanning = false;
   bool _isListView = false;
-  int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Continue Watching
+  int _selectedFilterIndex = 0; // 0 = All Videos, 1 = Recently Played
   String _searchQuery = '';
   final Map<String, Future<Uint8List?>> _thumbnailCache = {};
 
@@ -473,7 +473,7 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                     const SizedBox(width: 16),
                     _buildFilterChip('All Videos', 0),
                     const SizedBox(width: 8),
-                    _buildFilterChip('Continue Watching', 1),
+                    _buildFilterChip('Recently Played', 1),
                   ],
                 ),
                 const SizedBox(height: 12),
