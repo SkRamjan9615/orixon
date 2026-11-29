@@ -1382,7 +1382,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
           }
 
           if (req.method == 'POST' && req.uri.path == '/upload') {
-            const maxUploadBytes = 100 * 1024 * 1024;
+            const maxUploadBytes = 8 * 1024 * 1024 * 1024;
             final rawName = req.uri.queryParameters['name'] ?? 'upload.bin';
             final safeName = p.basename(rawName).replaceAll(RegExp(r'[\\\\/:*?"<>|]'), '_');
             if (safeName.isEmpty || safeName == '.' || safeName == '..') {
@@ -1444,6 +1444,10 @@ class _FileHubScreenState extends State<FileHubScreen> {
                 try { await uploadFile.delete(); } catch (_) {}
               }
             }
+            unawaited(
+              _sysChannel.invokeMethod('scanMediaFile', {'path': destination})
+                  .catchError((_) {}),
+            );
             unawaited(_loadEntries());
             req.response.statusCode = HttpStatus.created;
             req.response.write('Uploaded');

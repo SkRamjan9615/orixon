@@ -1140,6 +1140,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
         MethodChannel(messenger, SYS_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "scanMediaFile" -> scanMediaFile(call, result)
                 "getWebXCacheBytes" -> result.success(webXCacheDirectory().let { directorySize(it) })
                 "clearWebXCache" -> {
                     try {
