@@ -110,11 +110,6 @@ class PlaylistRepository {
     return result.read(database.channels.id.count()) ?? 0;
   }
 
-  String _cleanBaseUrl(String rawUrl) {
-    final idx = rawUrl.indexOf('|');
-    return (idx >= 0 ? rawUrl.substring(0, idx) : rawUrl).trim().toLowerCase();
-  }
-
   int _allocateSafeChannelNumber({
     required Category category,
     required Category othersCategory,
@@ -140,23 +135,14 @@ class PlaylistRepository {
               rangeEnd: category.rangeEnd,
               usedNumbers: usedNumbers,
             );
-    } catch (_) {
-      // IMPORTANT: Keep the channel's true category! Only allocate an available number!
-      try {
-        return channelNumberAllocator.allocate(
-          rangeStart: othersCategory.rangeStart,
-          rangeEnd: LiveTvCategories.othersRangeEnd,
-          usedNumbers: usedNumbers,
-        );
-      } catch (_) {
-        var next = usedNumbers.isEmpty
-            ? 1000
-            : (usedNumbers.reduce((a, b) => a > b ? a : b) + 1);
-        while (usedNumbers.contains(next)) {
-          next++;
-        }
-        return next;
-      }
+    } on ChannelNumberRangeFullException {
+      // A full requested category may use the reserved Others range, but
+      // never invent a number outside the configured global channel range.
+      return channelNumberAllocator.allocate(
+        rangeStart: othersCategory.rangeStart,
+        rangeEnd: LiveTvCategories.othersRangeEnd,
+        usedNumbers: usedNumbers,
+      );
     }
   }
 
