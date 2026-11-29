@@ -641,7 +641,10 @@ class _LocalMediaPlayerScreenState
   Future<void> _toggleMute() async {
     _revealControlsAndResetTimer();
     setState(() => _isMuted = !_isMuted);
-    await _player.setVolume(_isMuted ? 0.0 : _volume.clamp(0.0, 200.0));
+    // Device volume is already applied by Android up to 100%; keep libmpv at
+    // unity gain unless the user explicitly enabled software volume boost.
+    final playerVolume = _volume > 100.0 ? _volume : 100.0;
+    await _player.setVolume(_isMuted ? 0.0 : playerVolume);
   }
 
   void _showAudioTrackSheet() {
