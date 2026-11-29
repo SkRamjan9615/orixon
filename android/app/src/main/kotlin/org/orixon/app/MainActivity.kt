@@ -980,10 +980,15 @@ class OrixonWebxPlatformView(
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = true
+            // Web pages must not be able to read arbitrary local files.
+            allowFileAccess = false
             allowContentAccess = true
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            // Do not permit insecure HTTP subresources inside HTTPS pages.
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
