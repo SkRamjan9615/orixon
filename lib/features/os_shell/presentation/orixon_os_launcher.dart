@@ -314,7 +314,6 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
   @override
   void dispose() {
     _introTimer?.cancel();
-    _chimePlayer?.dispose();
     _inactivityTimer?.cancel();
     _inactivityTimer = null;
     _clockTimer.cancel();
