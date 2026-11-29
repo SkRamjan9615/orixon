@@ -1292,8 +1292,9 @@ class _FileHubScreenState extends State<FileHubScreen> {
             }
             final rootPath = await root.resolveSymbolicLinks();
             final file = File(requested);
-            if (!file.existsSync() || await FileSystemEntity.type(
-                    file.path, followLinks: false) != FileSystemEntityType.file) {
+            if (!file.existsSync() ||
+                await FileSystemEntity.type(file.path, followLinks: false) !=
+                    FileSystemEntityType.file) {
               req.response.statusCode = HttpStatus.notFound;
               await req.response.close();
               return;
@@ -1304,12 +1305,78 @@ class _FileHubScreenState extends State<FileHubScreen> {
               await req.response.close();
               return;
             }
+            final sharedFile = File(resolvedFile);
+            final fileLength = await sharedFile.length();
+            var startByte = 0;
+            var endByte = fileLength - 1;
+            var responseStatus = HttpStatus.ok;
+            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader);
+            if (rangeHeader != null) {
+              final match = RegExp(r'^bytes=(\d*)-(\d*)$')
+                  .firstMatch(rangeHeader.trim());
+              if (match == null || fileLength == 0) {
+                req.response.statusCode =
+                    HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes */$fileLength',
+                );
+                await req.response.close();
+                return;
+              }
+              final first = match.group(1) ?? '';
+              final last = match.group(2) ?? '';
+              if (first.isEmpty) {
+                final suffixLength = int.tryParse(last);
+                if (suffixLength == null || suffixLength <= 0) {
+                  req.response.statusCode =
+                      HttpStatus.requestedRangeNotSatisfiable;
+                  req.response.headers.set(
+                    HttpHeaders.contentRangeHeader,
+                    'bytes */$fileLength',
+                  );
+                  await req.response.close();
+                  return;
+                }
+                startByte = (fileLength - suffixLength).clamp(0, fileLength);
+              } else {
+                startByte = int.tryParse(first) ?? fileLength;
+                endByte =
+                    last.isEmpty ? fileLength - 1 : (int.tryParse(last) ?? -1);
+              }
+              if (startByte >= fileLength || endByte < startByte) {
+                req.response.statusCode =
+                    HttpStatus.requestedRangeNotSatisfiable;
+                req.response.headers.set(
+                  HttpHeaders.contentRangeHeader,
+                  'bytes */$fileLength',
+                );
+                await req.response.close();
+                return;
+              }
+              endByte = endByte.clamp(0, fileLength - 1);
+              responseStatus = HttpStatus.partialContent;
+            }
+            req.response.statusCode = responseStatus;
+            req.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
             req.response.headers.set(
-              'content-disposition',
+              HttpHeaders.contentLengthHeader,
+              '${endByte - startByte + 1}',
+            );
+            if (responseStatus == HttpStatus.partialContent) {
+              req.response.headers.set(
+                HttpHeaders.contentRangeHeader,
+                'bytes $startByte-$endByte/$fileLength',
+              );
+            }
+            req.response.headers.set(
+              HttpHeaders.contentDispositionHeader,
               'attachment; filename="${Uri.encodeComponent(p.basename(resolvedFile))}"',
             );
             req.response.headers.set('x-content-type-options', 'nosniff');
-            await req.response.addStream(File(resolvedFile).openRead());
+            await req.response.addStream(
+              sharedFile.openRead(startByte, endByte + 1),
+            );
             await req.response.close();
             return;
           }
