@@ -438,7 +438,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 backgroundColor: const Color(0xFF081121),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFF38BDF8)),
+                  side: const BorderSide(color: Color(0xFF20C6B7)),
                 ),
                 title: Text(
                   'Update Available ($rawTag) • Downloading',
@@ -449,7 +449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     LinearProgressIndicator(
                       value: total > 0 ? (received / total).clamp(0.0, 1.0) : null,
-                      color: const Color(0xFF38BDF8),
+                      color: const Color(0xFF20C6B7),
                       backgroundColor: Colors.white12,
                     ),
                     const SizedBox(height: 12),
@@ -1055,7 +1055,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       fontWeight: FontWeight.w900,
                       letterSpacing: 4.5,
                       shadows: [
-                        Shadow(color: Color(0x9938BDF8), blurRadius: 14),
+                        Shadow(color: Color(0x9920C6B7), blurRadius: 14),
                       ],
                     ),
                   ),
@@ -1277,7 +1277,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           fit: StackFit.expand,
           children: [
             Image.file(f, width: double.infinity, height: double.infinity, fit: BoxFit.fill, gaplessPlayback: true),
-            Container(color: const Color(0xFF03060E).withValues(alpha: 0.55)),
+            Container(color: const Color(0xFF080D18).withValues(alpha: 0.55)),
           ],
         );
       }
@@ -1285,7 +1285,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (wp == 'Minimal OLED Pitch') {
       return Container(color: Colors.black);
     }
-    List<Color> cols = const [Color(0xFF0B203E), Color(0xFF03060E)];
+    List<Color> cols = const [Color(0xFF0B203E), Color(0xFF080D18)];
     if (wp == 'Cosmic Nebula') {
       cols = const [Color(0xFF3B106C), Color(0xFF16072E), Color(0xFF040208)];
     } else if (wp == 'Cyberpunk Grid') {
@@ -1665,7 +1665,7 @@ class _AboutOrixonLogoPainter extends CustomPainter {
       center,
       radius,
       Paint()
-        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.25)
+        ..color = const Color(0xFF20C6B7).withValues(alpha: 0.25)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
     );
 
@@ -1675,12 +1675,12 @@ class _AboutOrixonLogoPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..shader = const SweepGradient(
         colors: [
-          Color(0xFF0284C7),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
+          Color(0xFF20C6B7),
           Color(0xFFF8FAFC),
-          Color(0xFF38BDF8),
+          Color(0xFF20C6B7),
           Color(0xFF0369A1),
-          Color(0xFF0284C7),
+          Color(0xFF20C6B7),
         ],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
 
@@ -1730,7 +1730,7 @@ class _TvFocusableTileState extends State<_TvFocusableTile> {
   @override
   Widget build(BuildContext context) {
     final active = _focused || _hovered;
-    const accent = Color(0xFF38BDF8);
+    const accent = Color(0xFF20C6B7);
 
     return FocusableActionDetector(
       autofocus: widget.autofocus,
@@ -1765,7 +1765,7 @@ class _TvFocusableTileState extends State<_TvFocusableTile> {
                     ? const Color(0xFF13233F)
                     : widget.selected
                         ? accent.withValues(alpha: 0.14)
-                        : const Color(0xFF0C1526).withValues(alpha: 0.86),
+                        : const Color(0xFF101A2A).withValues(alpha: 0.86),
                 borderRadius: BorderRadius.circular(11),
                 border: Border.all(
                   color: active
