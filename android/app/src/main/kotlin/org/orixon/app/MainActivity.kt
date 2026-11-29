@@ -818,6 +818,25 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                         result.success(false)
                     }
                 }
+                "getHdrDisplayCapabilities" -> {
+                    val hdrInfo = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            val caps = window.decorView.display?.hdrCapabilities
+                            mapOf(
+                                "supported" to (caps?.supportedHdrTypes?.isNotEmpty() == true),
+                                "types" to (caps?.supportedHdrTypes?.toList() ?: emptyList<Int>()),
+                                "desiredMaxLuminance" to (caps?.desiredMaxLuminance ?: 0.0f),
+                                "desiredMaxAverageLuminance" to (caps?.desiredMaxAverageLuminance ?: 0.0f),
+                                "desiredMinLuminance" to (caps?.desiredMinLuminance ?: 0.0f)
+                            )
+                        } else {
+                            mapOf("supported" to false, "types" to emptyList<Int>())
+                        }
+                    } catch (_: Throwable) {
+                        mapOf("supported" to false, "types" to emptyList<Int>())
+                    }
+                    result.success(hdrInfo)
+                }
                 "getWindowBrightness" -> {
                     val brightnessPercent = try {
                         val windowBrightness = window.attributes.screenBrightness
