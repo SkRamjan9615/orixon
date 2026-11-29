@@ -291,10 +291,18 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   try {
-                    await Share.shareXFiles(
-                      [XFile(video.filePath)],
-                      text: video.fileName,
-                    );
+                    if (_usesAndroidMediaStore) {
+                      const ch = MethodChannel('com.example.orixon/system_tools');
+                      await ch.invokeMethod('shareFiles', {
+                        'paths': [video.filePath],
+                        'preferNearby': false,
+                      });
+                    } else {
+                      await Share.shareXFiles(
+                        [XFile(video.filePath)],
+                        text: video.fileName,
+                      );
+                    }
                   } catch (e) {
                     _showScanMessage('Share not available: $e', isError: true);
                   }
