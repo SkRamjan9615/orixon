@@ -244,7 +244,8 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
             sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null ||
                 sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null ||
-                sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null
+                sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
         } catch (_: Throwable) {
             false
         }
