@@ -535,7 +535,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
     try {
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 30)
-        ..badCertificateCallback = (_, _, _) => true;
+
       final targetUri = Uri.parse('https://filebin.net/$binId/$rawName');
       final req = await client.postUrl(targetUri);
       req.headers.set('User-Agent', 'Orixon/1.0');
@@ -556,7 +556,7 @@ class _FileHubScreenState extends State<FileHubScreen> {
       try {
         final client = HttpClient()
           ..connectionTimeout = const Duration(seconds: 30)
-          ..badCertificateCallback = (_, _, _) => true;
+  
         final req = await client.putUrl(Uri.parse('https://bashupload.com/$rawName'));
         req.contentLength = file.lengthSync();
         await req.addStream(file.openRead());
@@ -727,7 +727,6 @@ class _FileHubScreenState extends State<FileHubScreen> {
       final client = HttpClient()..badCertificateCallback = (_, _, _) => true;
       final req = await client.getUrl(uri);
       req.headers.set('User-Agent', 'Orixon/1.0');
-      req.headers.set('Cookie', 'verified=2024-05-24');
       final resp = await req.close();
       final out = File(savePath).openWrite();
       await resp.pipe(out);
