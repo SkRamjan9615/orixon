@@ -33,7 +33,7 @@ class LocalMediaPlayerScreen extends ConsumerStatefulWidget {
 class _LocalMediaPlayerScreenState
     extends ConsumerState<LocalMediaPlayerScreen> with WidgetsBindingObserver {
   String _pipModeSetting = 'Picture-in-Picture';
-  static const _accent = Color(0xFF38BDF8);
+  static const _accent = Color(0xFF20C6B7);
   static const MethodChannel _sysChannel =
       MethodChannel('com.example.orixon/system_tools');
 
@@ -238,7 +238,7 @@ class _LocalMediaPlayerScreenState
       _subtitleColor = subCol == 'Yellow'
           ? const Color(0xFFFACC15)
           : (subCol == 'Cyan'
-              ? const Color(0xFF38BDF8)
+              ? const Color(0xFF20C6B7)
               : (subCol == 'Green' ? const Color(0xFF4ADE80) : Colors.white));
 
       final sleepStr = map['Display & Interface::Sleep timer'] ?? 'Disabled';
