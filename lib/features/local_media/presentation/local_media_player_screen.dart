@@ -135,6 +135,7 @@ class _LocalMediaPlayerScreenState
 
     _configureDolbyAndAudioPassthrough();
     _initDeviceVolumeSync();
+    _initDeviceBrightnessSync();
     _loadPlayerUserSettings();
 
     _positionSubscription = _player.stream.position.listen((position) {
@@ -277,6 +278,15 @@ class _LocalMediaPlayerScreenState
       final devVol = await _sysChannel.invokeMethod<num>('getDeviceVolumePercent');
       if (devVol != null && mounted) {
         setState(() => _volume = devVol.toDouble().clamp(0.0, 100.0));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _initDeviceBrightnessSync() async {
+    try {
+      final deviceBrightness = await _sysChannel.invokeMethod<num>('getWindowBrightness');
+      if (deviceBrightness != null && mounted) {
+        setState(() => _brightness = deviceBrightness.toDouble().clamp(0.0, 100.0));
       }
     } catch (_) {}
   }
