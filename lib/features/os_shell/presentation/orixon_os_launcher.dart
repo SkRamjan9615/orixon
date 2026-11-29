@@ -617,8 +617,12 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
             // Responsive breakpoint: Widescreen (TV, Google TV, Windows, Mac, Landscape Phone) vs Portrait Phone
             final isWide = _forceTvInterface || box.maxWidth >= 700;
             final compactH = box.maxHeight < 500;
-            final hPad = (box.maxWidth * 0.026).clamp(14.0, 34.0);
-            final vPad = (box.maxHeight * 0.022).clamp(8.0, 18.0);
+            final hPad = isWide
+                ? (box.maxWidth * 0.035).clamp(24.0, 48.0)
+                : (box.maxWidth * 0.026).clamp(14.0, 34.0);
+            final vPad = isWide
+                ? (box.maxHeight * 0.025).clamp(16.0, 28.0)
+                : (box.maxHeight * 0.022).clamp(8.0, 18.0);
             final railW = (box.maxWidth * 0.17).clamp(155.0, 205.0);
 
             return Listener(
@@ -632,8 +636,10 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
                   if (event is KeyDownEvent) _registerActivity();
                   return KeyEventResult.ignored;
                 },
-                child: Stack(
-                  children: [
+                child: FocusTraversalGroup(
+                  policy: ReadingOrderTraversalPolicy(),
+                  child: Stack(
+                    children: [
                     Positioned.fill(
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
@@ -727,7 +733,8 @@ class _OrixonOsLauncherState extends ConsumerState<OrixonOsLauncher>
 
                     // ORIXON 'O' Startup Intro Overlay
                     if (_showStartupIntro) _buildOrixonStartupOverlay(),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
