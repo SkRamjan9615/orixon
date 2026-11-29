@@ -310,10 +310,12 @@ class _LocalMediaScreenState extends ConsumerState<LocalMediaScreen> {
                         isError: true,
                       );
                     } else {
-                      await Share.shareXFiles(
-                        [XFile(video.filePath)],
-                        text: video.fileName,
-                        sharePositionOrigin: shareOrigin,
+                      await SharePlus.instance.share(
+                        ShareParams(
+                          files: [XFile(video.filePath)],
+                          text: video.fileName,
+                          sharePositionOrigin: shareOrigin,
+                        ),
                       );
                     }
                   } catch (e) {
