@@ -1030,6 +1030,8 @@ class _LocalMediaPlayerScreenState
 
   @override
   void dispose() {
+    // Restore system-managed brightness when leaving the player screen.
+    _sysChannel.invokeMethod('setWindowBrightness', {'brightness': -1.0}).catchError((_) {});
     _sysChannel.invokeMethod('setAutoPipArmed', false).catchError((_) {});
     _hideControlsTimer?.cancel();
     _hudTimer?.cancel();
